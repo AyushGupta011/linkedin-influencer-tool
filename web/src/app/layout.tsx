@@ -23,15 +23,13 @@ export default function RootLayout({
         <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/90 backdrop-blur">
           <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3.5 sm:px-6">
             <Link href="/" className="flex items-center gap-3">
-              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-600 text-xs font-bold tracking-tight text-white shadow-sm">
-                SI
-              </span>
+
               <div>
                 <div className="text-sm font-semibold leading-tight text-slate-900">
                   School Influencer Discovery
                 </div>
                 <div className="text-[11px] text-slate-500">
-                  K-12 Outreach &amp; Commenter Intelligence
+                  Outreach &amp; Commenter Intelligence
                 </div>
               </div>
             </Link>

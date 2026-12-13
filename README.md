@@ -6,9 +6,7 @@ Given a topic phrase (for example, `K12 B2B Sales`), the tool discovers 5 recent
 
 No automated requests are ever sent to `linkedin.com`. Real LinkedIn data enters only through search API snippets or URLs, CSVs, and copied comments supplied by the user.
 
-Maintainer: TODO(author): add your name
-Demo recording: TODO(author): add Loom or video walkthrough link.
-Live test-only demo URL (if deployed): TODO(author): add URL (must use only `data/test/`, never real people's data).
+
 
 ## Tested environment
 
