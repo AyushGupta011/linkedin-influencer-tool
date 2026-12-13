@@ -288,6 +288,9 @@ def test_build_llm_router_includes_secondary_models(tmp_path):
         ("gemini", "gemini-2.5-flash"),
         ("groq", "llama-3.1-8b-instant"),
         ("gemini", "gemini-2.5-flash-lite"),
+        ("gemini", "gemini-3-flash-preview"),
+        ("gemini", "gemini-2.5-pro"),
+        ("gemini", "gemini-3-pro-preview"),
         ("ollama", "llama3.2:3b"),
     ]
 

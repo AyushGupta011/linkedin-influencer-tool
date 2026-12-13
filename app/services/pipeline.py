@@ -55,9 +55,17 @@ def build_llm_router(settings: Settings, cache: SqliteLLMCache) -> LLMRouter:
     for name in chain:
         if name in primary:
             providers.append(primary[name])
-    # Add secondary free-tier models before local Ollama fallback
+
+    # Add secondary free-tier models and extra Gemini models before local Ollama fallback
     ollama_idx = next((i for i, p in enumerate(providers) if p.name == "ollama"), len(providers))
-    extra = [secondary[name] for name in chain if name in secondary]
+    extra: list[LLMProvider] = [secondary[name] for name in chain if name in secondary]
+    if "gemini" in chain:
+        seen_gemini = {p.model for p in providers + extra if p.name == "gemini"}
+        for extra_model in settings.gemini_extra_models.split(","):
+            model_id = extra_model.strip()
+            if model_id and model_id not in seen_gemini:
+                seen_gemini.add(model_id)
+                extra.append(GeminiProvider(api_key=settings.gemini_api_key, model=model_id))
     providers = providers[:ollama_idx] + extra + providers[ollama_idx:]
 
     return LLMRouter(
