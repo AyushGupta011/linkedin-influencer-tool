@@ -16,10 +16,12 @@ from app.adapters.sources.csv_commenters import (
     generate_comments_csv_template,
     generate_run_comments_csv_template,
     normalize_pasted_table_to_csv,
+    parse_copied_linkedin_comments,
 )
 from app.adapters.storage.repository import SqliteRunRepository
 from app.domain.models import (
     AccessMethod,
+    CommenterImportRow,
     CommenterRecord,
     CoverageReport,
     DataLabel,
@@ -49,6 +51,8 @@ class InlineCommenterRow(BaseModel):
 class PasteOrInlineCommentersRequest(BaseModel):
     raw_text: str | None = None
     rows: list[InlineCommenterRow] | None = Field(default=None)
+    post_url: str | None = None
+    append: bool = False
 
 
 def _import_csv_text_for_run(
@@ -57,6 +61,7 @@ def _import_csv_text_for_run(
     run: RunRecord,
     confirmed_posts: list[PostRecord],
     csv_text: str,
+    append: bool = False,
 ) -> CommenterImportResponse:
     access_method = (
         AccessMethod.TEST_DATA if run.data_label == DataLabel.TEST else AccessMethod.MANUAL_CSV
@@ -72,10 +77,31 @@ def _import_csv_text_for_run(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    combined_rows = list(valid_rows)
+    if append:
+        existing_commenters = repo.get_commenters(run.id)
+        for existing in existing_commenters:
+            for link in existing.posts:
+                combined_rows.append(
+                    CommenterImportRow(
+                        post_url=link.post_url,
+                        name=existing.name,
+                        profile_url=existing.profile_url,
+                        canonical_profile_url=existing.canonical_profile_url,
+                        headline=existing.current_role,
+                        organisation=existing.organisation,
+                        location=existing.location,
+                        comment_text=link.comment_snippet,
+                        access_method=existing.access_method,
+                        retrieved_at=existing.retrieved_at,
+                        data_label=existing.data_label,
+                    )
+                )
+
     commenters, coverage = deduplicate_commenters_and_build_coverage(
         run_id=run.id,
         confirmed_posts=confirmed_posts,
-        valid_rows=valid_rows,
+        valid_rows=combined_rows,
         raw_rejected=raw_rejected,
     )
     saved = repo.save_commenters(run.id, commenters)
@@ -205,12 +231,19 @@ def paste_or_inline_commenters(
         csv_text = buf.getvalue()
     elif payload.raw_text is not None:
         try:
-            csv_text = normalize_pasted_table_to_csv(payload.raw_text)
+            if payload.post_url:
+                csv_text = parse_copied_linkedin_comments(payload.raw_text, payload.post_url)
+            else:
+                csv_text = normalize_pasted_table_to_csv(payload.raw_text)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
     else:
         raise HTTPException(status_code=400, detail="Provide either raw_text or rows.")
 
     return _import_csv_text_for_run(
-        repo=repo, run=run, confirmed_posts=confirmed_posts, csv_text=csv_text
+        repo=repo,
+        run=run,
+        confirmed_posts=confirmed_posts,
+        csv_text=csv_text,
+        append=payload.append,
     )

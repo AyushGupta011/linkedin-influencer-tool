@@ -15,7 +15,7 @@ import {
   RunRecord,
 } from "@/lib/api";
 
-type InputMode = "upload" | "paste" | "inline";
+type InputMode = "linkedin_copy" | "upload" | "paste" | "inline";
 
 interface InlineRowDraft {
   post_url: string;
@@ -33,7 +33,10 @@ export default function CommentersPage() {
   const [confirmedPosts, setConfirmedPosts] = useState<PostRecord[]>([]);
   const [coverage, setCoverage] = useState<CoverageReport | null>(null);
 
-  const [mode, setMode] = useState<InputMode>("upload");
+  const [mode, setMode] = useState<InputMode>("linkedin_copy");
+  const [selectedPostUrl, setSelectedPostUrl] = useState("");
+  const [linkedinCopyText, setLinkedinCopyText] = useState("");
+  const [mergeExisting, setMergeExisting] = useState(true);
   const [file, setFile] = useState<File | null>(null);
   const [pastedText, setPastedText] = useState("");
   const [inlineRows, setInlineRows] = useState<InlineRowDraft[]>([]);
@@ -64,6 +67,7 @@ export default function CommentersPage() {
       setRun(detail.run);
       const confirmed = detail.posts.filter((p) => p.confirmed);
       setConfirmedPosts(confirmed);
+      setSelectedPostUrl((prev) => prev || confirmed[0]?.url || "");
       setCoverage(comm.coverage);
       setInlineRows((prev) =>
         prev.length > 0 ? prev : [emptyDraft(confirmed[0]?.url || "")]
@@ -105,6 +109,68 @@ export default function CommentersPage() {
       await loadData();
     } catch (err) {
       setError(err instanceof ApiError ? err.detail : "CSV upload failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function handleRichPaste(e: React.ClipboardEvent<HTMLTextAreaElement>) {
+    const html = e.clipboardData.getData("text/html");
+    if (!html || !html.toLowerCase().includes("linkedin.com/in/")) {
+      return; // fall back to normal plain-text paste
+    }
+    e.preventDefault();
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    doc.querySelectorAll("a[href]").forEach((a) => {
+      const href = a.getAttribute("href") || "";
+      const text = (a.textContent || "").replace(/\s+/g, " ").trim();
+      if (href && text) {
+        a.replaceWith(doc.createTextNode(`\n[${text}](${href})\n`));
+      }
+    });
+    doc.querySelectorAll("br, p, div, li").forEach((el) => {
+      el.appendChild(doc.createTextNode("\n"));
+    });
+    const converted = (doc.body.textContent || "")
+      .replace(/\n{2,}/g, "\n")
+      .trim();
+    setLinkedinCopyText(converted);
+  }
+
+  async function handleLinkedInCopySubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selectedPostUrl) {
+      setError("Select which confirmed post these comments came from.");
+      return;
+    }
+    if (!linkedinCopyText.trim()) {
+      setError("Paste copied LinkedIn comments first.");
+      return;
+    }
+    setError(null);
+    setNotice(null);
+    setBusy(true);
+    try {
+      const data = await apiFetch<CommenterImportResponse>(
+        `/api/runs/${runId}/commenters/paste`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            post_url: selectedPostUrl,
+            raw_text: linkedinCopyText,
+            append: mergeExisting,
+          }),
+        }
+      );
+      setCoverage(data.coverage);
+      setLinkedinCopyText("");
+      setNotice(
+        `Extracted and saved commenters. Total unique commenters in run: ${data.coverage.unique_commenters}.`
+      );
+      await loadData();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.detail : "Failed to parse LinkedIn comments.");
     } finally {
       setBusy(false);
     }
@@ -250,6 +316,17 @@ export default function CommentersPage() {
           <div className="mt-5 flex flex-wrap items-center gap-2 border-b border-slate-200 pb-3">
             <button
               type="button"
+              onClick={() => setMode("linkedin_copy")}
+              className={`rounded-md px-3 py-1.5 text-sm font-medium ${
+                mode === "linkedin_copy"
+                  ? "bg-indigo-600 text-white"
+                  : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+              }`}
+            >
+              Paste Copied LinkedIn Comments
+            </button>
+            <button
+              type="button"
               onClick={() => setMode("upload")}
               className={`rounded-md px-3 py-1.5 text-sm font-medium ${
                 mode === "upload"
@@ -301,6 +378,59 @@ export default function CommentersPage() {
               </Link>
             </div>
           </div>
+
+          {mode === "linkedin_copy" && (
+            <form onSubmit={handleLinkedInCopySubmit} className="mt-4 space-y-3">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="block text-xs font-medium text-slate-600">
+                    Which of your 5 confirmed posts did you copy these comments from?
+                  </label>
+                  <select
+                    value={selectedPostUrl}
+                    onChange={(e) => setSelectedPostUrl(e.target.value)}
+                    className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
+                  >
+                    {confirmedPosts.map((p, idx) => (
+                      <option key={p.url} value={p.url}>
+                        Post {idx + 1}: {p.author ? `${p.author} — ` : ""}
+                        {p.url}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <label className="flex items-center gap-2 self-end pb-2 text-sm text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={mergeExisting}
+                    onChange={(e) => setMergeExisting(e.target.checked)}
+                    className="h-4 w-4 rounded border-slate-300"
+                  />
+                  Merge with commenters already imported for other posts
+                </label>
+              </div>
+              <p className="text-xs text-slate-600">
+                Select and copy comments directly on the LinkedIn post page in your browser, then
+                paste below. Profile links and headlines are preserved automatically from clipboard
+                HTML or Markdown links.
+              </p>
+              <textarea
+                rows={8}
+                value={linkedinCopyText}
+                onPaste={handleRichPaste}
+                onChange={(e) => setLinkedinCopyText(e.target.value)}
+                placeholder="Paste copied LinkedIn comments here..."
+                className="w-full rounded-md border border-slate-300 p-3 font-mono text-xs focus:border-indigo-500 focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={busy}
+                className="rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+              >
+                {busy ? "Extracting..." : "Extract & Import Comments"}
+              </button>
+            </form>
+          )}
 
           {mode === "upload" && (
             <form onSubmit={handleUpload} className="mt-4 flex flex-wrap items-center gap-3">

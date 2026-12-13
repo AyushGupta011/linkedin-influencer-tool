@@ -177,3 +177,69 @@ def test_api_upload_comments_csv_and_template(tmp_path):
         )
         assert inline_resp.status_code == 200
         assert inline_resp.json()["coverage"]["unique_commenters"] == 1
+
+
+def test_parse_copied_linkedin_comments_and_append_merge(tmp_path):
+    app = create_app()
+    engine = make_engine(f"sqlite:///{(tmp_path / 'api_li_copy.db').as_posix()}")
+    run_migrations(engine)
+    app.state.engine = engine
+    app.state.session_factory = make_session_factory(engine)
+
+    copied_block_post_1 = (
+        "[Synthetic User One • 3rd+Verified • 3rd+K-12 School Consultant | Curriculum Advisor](https://www.linkedin.com/in/synth-user-one)\n"
+        "1y\n"
+        "Principals focus on teacher onboarding and parent communication.\n"
+        "…more\n"
+        "Like\n"
+        "3\n"
+        "Reply\n"
+        "[Synthetic User Two • 3rd+Premium • 3rd+EdTech GTM Advisor](https://www.linkedin.com/in/synth-user-two)\n"
+        "(edited)11mo\n"
+        "[Synthetic User One](https://www.linkedin.com/in/synth-user-one/) Agreed on school buying cycles.\n"
+        "Like\n"
+        "Reply\n"
+    )
+    copied_block_post_2 = (
+        "[Synthetic User One • 3rd+Verified • 3rd+K-12 School Consultant | Curriculum Advisor](https://www.linkedin.com/in/synth-user-one)\n"
+        "11mo\n"
+        "Trustees review annual school budgets in Q4.\n"
+        "Like\n"
+    )
+
+    with TestClient(app) as client:
+        run_id = client.post(
+            "/api/runs", json={"phrase": "K12 B2B Sales", "data_label": "REAL"}
+        ).json()["id"]
+        posts = [
+            {"url": f"https://www.linkedin.com/posts/synth-post-{i}"}
+            for i in range(1, 6)
+        ]
+        assert client.post(f"/api/runs/{run_id}/posts/confirm", json={"posts": posts}).status_code == 200
+
+        r1 = client.post(
+            f"/api/runs/{run_id}/commenters/paste",
+            json={
+                "post_url": "https://www.linkedin.com/posts/synth-post-1",
+                "raw_text": copied_block_post_1,
+                "append": True,
+            },
+        )
+        assert r1.status_code == 200
+        assert r1.json()["coverage"]["unique_commenters"] == 2
+
+        # Paste post 2 with append=True -> Synthetic User One merges across posts 1 and 2
+        r2 = client.post(
+            f"/api/runs/{run_id}/commenters/paste",
+            json={
+                "post_url": "https://www.linkedin.com/posts/synth-post-2",
+                "raw_text": copied_block_post_2,
+                "append": True,
+            },
+        )
+        assert r2.status_code == 200
+        body = r2.json()
+        assert body["coverage"]["unique_commenters"] == 2
+        user_one = next(c for c in body["commenters"] if c["name"] == "Synthetic User One")
+        assert user_one["current_role"] == "K-12 School Consultant | Curriculum Advisor"
+        assert len(user_one["posts"]) == 2

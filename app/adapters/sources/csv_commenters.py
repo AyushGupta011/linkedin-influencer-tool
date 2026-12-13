@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import io
+import re
 from pathlib import Path
 from typing import TextIO
 
@@ -75,6 +76,102 @@ def normalize_pasted_table_to_csv(raw_text: str) -> str:
     for row in parsed_rows:
         padded = list(row[:7]) + [""] * max(0, 7 - len(row))
         writer.writerow(padded)
+    return buf.getvalue()
+
+
+_LI_HEADER_LINK_RE = re.compile(
+    r"^\[(?P<meta>.+?)\]\((?P<url>https?://(?:[a-z0-9-]+\.)?linkedin\.com/in/[^)\s]+)\)\s*$",
+    re.IGNORECASE,
+)
+_LI_TIMESTAMP_RE = re.compile(
+    r"^(?:\(edited\)\s*)?\d+\s*(?:s|m|h|d|w|mo|yr|y)\b",
+    re.IGNORECASE,
+)
+_LI_STOP_LINE_RE = re.compile(
+    r"^(?:like|reply(?:\d+\s+repl.*)?|see previous replies|see more|…more|\.\.\.more|\d+)$",
+    re.IGNORECASE,
+)
+_LI_INLINE_MENTION_RE = re.compile(
+    r"\[(?P<label>[^\]]+)\]\(https?://[^)]+\)"
+)
+
+
+def _split_linkedin_header_meta(meta: str) -> tuple[str, str | None]:
+    """Split copied LinkedIn profile header text into (name, headline)."""
+    text = " ".join(meta.strip().split())
+    if "•" in text:
+        parts = [p.strip() for p in text.split("•")]
+        name = re.sub(r"\s+(?:Verified|Premium)\s*$", "", parts[0], flags=re.IGNORECASE).strip()
+        tail = parts[-1]
+        tail = re.sub(r"^(?:1st|2nd|3rd\+|3rd|Following)\s*", "", tail, flags=re.IGNORECASE).strip()
+        tail = re.sub(r"^(?:Verified|Premium|Author)\s*", "", tail, flags=re.IGNORECASE).strip()
+        return name, (tail or None)
+
+    author_match = re.match(r"^(?P<name>.+?)\s*(?:Verified)?Author(?P<headline>.+)$", text)
+    if author_match:
+        return author_match.group("name").strip(), author_match.group("headline").strip() or None
+
+    return text, None
+
+
+def parse_copied_linkedin_comments(raw_text: str, post_url: str) -> str:
+    """Parse copied LinkedIn comment blocks into canonical 7-column CSV text for one post_url."""
+    lines = [ln.strip() for ln in raw_text.lstrip("\ufeff").splitlines()]
+    entries: list[list[str]] = []
+
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        m = _LI_HEADER_LINK_RE.match(line)
+        if not m:
+            i += 1
+            continue
+
+        # Confirm next non-empty line is a LinkedIn relative timestamp (distinguishes headers from @mentions)
+        j = i + 1
+        while j < len(lines) and not lines[j]:
+            j += 1
+        if j >= len(lines) or not _LI_TIMESTAMP_RE.match(lines[j]):
+            i += 1
+            continue
+
+        name, headline = _split_linkedin_header_meta(m.group("meta"))
+        profile_url = m.group("url").rstrip("/")
+
+        # Collect comment body lines after timestamp until next header or UI stop line
+        body_parts: list[str] = []
+        k = j + 1
+        while k < len(lines):
+            cur = lines[k]
+            if not cur:
+                k += 1
+                continue
+            if _LI_HEADER_LINK_RE.match(cur):
+                # Peek ahead to see if it's a real next commenter header
+                nxt = k + 1
+                while nxt < len(lines) and not lines[nxt]:
+                    nxt += 1
+                if nxt < len(lines) and _LI_TIMESTAMP_RE.match(lines[nxt]):
+                    break
+            if _LI_STOP_LINE_RE.match(cur):
+                break
+            cleaned = _LI_INLINE_MENTION_RE.sub(lambda mm: mm.group("label"), cur)
+            body_parts.append(cleaned)
+            k += 1
+
+        comment_text = " ".join(body_parts).strip()[:300]
+        entries.append([post_url, name, profile_url, headline or "", "", "", comment_text])
+        i = k
+
+    if not entries:
+        raise ValueError(
+            "Could not detect copied LinkedIn comment headers. Expected lines like '[Name • 3rd+Headline](https://www.linkedin.com/in/...)' followed by a timestamp like '1y' or '11mo'."
+        )
+
+    buf = io.StringIO()
+    writer = csv.writer(buf, lineterminator="\n")
+    writer.writerow(REQUIRED_COMMENT_COLUMNS)
+    writer.writerows(entries)
     return buf.getvalue()
 
 
