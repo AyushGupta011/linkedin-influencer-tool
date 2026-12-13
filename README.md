@@ -64,7 +64,7 @@ npm install
 npm run dev
 ```
 
-Open `http://127.0.0.1:3000`. If your backend runs on another address, set `nextapikey` in `.env` or `web/.env.local`.
+Open `http://127.0.0.1:3000`. If your backend runs on another address, set `NEXT_API_KEY` in `.env` or `web/.env.local`.
 
 Note on Windows package installation: `pnpm install` failed in this environment with Windows `os error 5` while creating symlinks inside `node_modules/.pnpm`, so `npm install` was used instead.
 

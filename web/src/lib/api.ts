@@ -1,5 +1,5 @@
 export const API_BASE =
-  process.env.nextapikey?.replace(/\/$/, "") || "http://127.0.0.1:8000";
+  process.env.NEXT_API_KEY?.replace(/\/$/, "") || "http://127.0.0.1:8000";
 
 export type DataLabel = "REAL" | "TEST";
 export type AccessMethod = "search_api" | "manual_url" | "manual_csv" | "test_data";
