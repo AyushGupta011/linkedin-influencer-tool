@@ -67,7 +67,7 @@ class OllamaProvider:
             if self._client is not None:
                 resp = self._client.post(endpoint, json=payload, timeout=timeout_seconds)
             else:
-                with httpx.Client(timeout=timeout_seconds) as client:
+                with httpx.Client(timeout=timeout_seconds, trust_env=False) as client:
                     resp = client.post(endpoint, json=payload)
         except httpx.TimeoutException as exc:
             raise ProviderTimeoutError("Ollama request timed out") from exc

@@ -12,6 +12,7 @@ from app.adapters.storage.db import make_engine, make_session_factory
 from app.adapters.storage.migrations import run_migrations
 from app.api.routes_analysis import router as analysis_router
 from app.api.routes_commenters import router as commenters_router
+from app.api.routes_export import router as export_router
 from app.api.routes_posts import router as posts_router
 from app.api.routes_runs import router as runs_router
 from app.config import get_settings
@@ -53,6 +54,7 @@ def create_app() -> FastAPI:
     application.include_router(posts_router)
     application.include_router(commenters_router)
     application.include_router(analysis_router)
+    application.include_router(export_router)
 
     return application
 

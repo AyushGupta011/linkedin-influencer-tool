@@ -56,3 +56,17 @@ What works:
 What does not work / is not built yet:
 - Live LLM classification calls require `GROQ_API_KEY` or `GEMINI_API_KEY` in `.env` (or a running local Ollama instance).
 - Export (CSV/JSON), purge CLI, evaluation (`precision@10` / `nDCG`), labelled test dataset, and Next.js UI remain unbuilt.
+
+## Phase 5: UI and CLI
+
+I implemented the export builders (`app/services/export.py`), FastAPI export and test-loader routes (`app/api/routes_export.py`), precision@10 and nDCG calculation (`app/domain/evaluation.py`), the CLI (`app/cli.py`), and the Next.js App Router + Tailwind UI in `web/`.
+
+What works:
+- `python -m app.cli run` executes the full pipeline from `--posts` and `--comments` CSVs and writes `results.json`, `people.csv` (one row per person with joined posts), and `pairs.csv` (one row per person-post pair). `python -m app.cli purge` deletes a run or all runs.
+- All 7 Next.js pages build cleanly (`npm run build` passed with 0 errors): Phrase Input (`/`), Posts (`/runs/[runId]/posts`), Commenters (`/runs/[runId]/commenters`), Run Analysis (`/runs/[runId]/analyze`), Results (`/runs/[runId]/results`), Export (`/runs/[runId]/export`), and Data & Privacy (`/privacy`).
+- The UI displays a persistent `TEST DATA` banner when `data_label=TEST`, shows `"not available"` for null role/organisation/location fields, expands score breakdowns per person, and exposes run and all-data purge controls.
+- Verification: `.venv\Scripts\python.exe -m pytest -v` passed 23/23 tests in 4.42s. Running `uvicorn app.main:app` on port 8000 and `next start` on port 3000 returned HTTP 200 for `/health`, `/`, and `/privacy`.
+
+What does not work / is not built yet:
+- The labelled test dataset (`data/test/`), `data/eval/gold_template.csv`, and evaluation tests are not added yet (Phase 6).
+- Documentation files (`README.md`, `TECHNICAL_NOTE.md`, `PRIVACY.md`, `EVALUATION.md`, `DEMO_SCRIPT.md`, `NEEDS_FROM_AUTHOR.md`, and `docs/evidence/`) remain to be written (Phase 7).
