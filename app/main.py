@@ -10,6 +10,8 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.adapters.storage.db import make_engine, make_session_factory
 from app.adapters.storage.migrations import run_migrations
+from app.api.routes_posts import router as posts_router
+from app.api.routes_runs import router as runs_router
 from app.config import get_settings
 
 
@@ -44,6 +46,9 @@ def create_app() -> FastAPI:
     @application.get("/health")
     def health() -> dict[str, str]:
         return {"status": "ok", "env": settings.app_env}
+
+    application.include_router(runs_router)
+    application.include_router(posts_router)
 
     return application
 

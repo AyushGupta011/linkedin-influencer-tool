@@ -14,3 +14,18 @@ What works:
 What does not work / is not built yet:
 - Live calls to Groq, Gemini, and Ollama are unverified because no API keys are configured in `.env` and the local Ollama daemon failed to start inside the sandbox (`AppData\Local\Ollama\app.log: Access is denied`).
 - Post discovery, CSV commenter import, local embeddings, scoring, CLI commands, export, and the Next.js UI are not implemented yet.
+
+## Phase 2: Post Discovery
+
+I implemented domain URL validation (`canonicalize_post_url`, `canonicalize_profile_url`), PII scrubbing (`sanitize_outreach_text`), `SearchApiPostSource` (supporting Serper.dev and Tavily via `site:linkedin.com/posts "<phrase>"`), `ManualUrlPostSource`, `load_posts_from_csv`, and the FastAPI run and post endpoints (`/api/runs`, `/posts/search`, `/posts/manual`, `/posts/confirm`).
+
+What works:
+- Serper and Tavily search adapters parse candidate post URLs, snippets, and SERP dates (`date_source=search_api` when present, `unknown` when absent), leave missing authors as `null`, and surface HTTP 429, 401/403, and timeout errors as typed `SearchApiError` responses.
+- `ManualUrlPostSource` validates pasted URLs and records `access_method=manual_url` and `date_source=manual` when a date is supplied.
+- The `/api/runs/{run_id}/posts/confirm` endpoint rejects counts other than 5, rejects mixing `REAL` and `TEST` URLs, and updates `date_source` to `manual` if a user fills in or edits a missing date.
+- Fixed an initial bug where the phone-number redaction regex accidentally matched `YYYY-MM-DD` ISO dates; dates are now preserved while 10+ digit phone numbers and emails are redacted.
+- Verification: `.venv\Scripts\python.exe -m pytest -v` passed 15/15 tests in 2.48s, and probing `GET http://127.0.0.1:8000/api/runs` against `uvicorn app.main:app` returned HTTP 200 (`[]`).
+
+What does not work / is not built yet:
+- Live Serper/Tavily searches are unverified until an API key is supplied in `.env`.
+- Commenter CSV import, AI scoring, CLI, export, and Next.js UI remain unbuilt.
