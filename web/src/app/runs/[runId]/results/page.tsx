@@ -113,7 +113,32 @@ export default function ResultsPage() {
           </div>
         )}
 
-        <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+        <section className="grid gap-4 sm:grid-cols-4">
+          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+            <div className="text-xs font-medium text-slate-500">Total Ranked</div>
+            <div className="mt-1 text-2xl font-bold text-slate-900">{results.length}</div>
+          </div>
+          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+            <div className="text-xs font-medium text-slate-500">Showing</div>
+            <div className="mt-1 text-2xl font-bold text-indigo-700">
+              {filteredAndSorted.length}
+            </div>
+          </div>
+          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+            <div className="text-xs font-medium text-slate-500">High Relevance (70+)</div>
+            <div className="mt-1 text-2xl font-bold text-emerald-700">
+              {results.filter((r) => r.relevance_score >= 70).length}
+            </div>
+          </div>
+          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+            <div className="text-xs font-medium text-slate-500">Multi-Post Commenters</div>
+            <div className="mt-1 text-2xl font-bold text-slate-900">
+              {results.filter((r) => r.posts.length > 1).length}
+            </div>
+          </div>
+        </section>
+
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
             <input
               type="text"
@@ -244,10 +269,18 @@ export default function ResultsPage() {
                           </div>
                         </td>
                         <td className="px-3 py-3">
-                          <div className="text-base font-bold text-slate-900">
+                          <span
+                            className={`inline-flex items-center rounded-md px-2 py-0.5 text-sm font-bold ${
+                              item.relevance_score >= 70
+                                ? "bg-emerald-100 text-emerald-900"
+                                : item.relevance_score >= 45
+                                  ? "bg-indigo-100 text-indigo-900"
+                                  : "bg-slate-100 text-slate-700"
+                            }`}
+                          >
                             {item.relevance_score.toFixed(1)}
-                          </div>
-                          <div className="text-xs text-slate-500">
+                          </span>
+                          <div className="mt-1 text-xs text-slate-500">
                             base: {item.score_breakdown.keyword_baseline_score.toFixed(0)}
                           </div>
                         </td>

@@ -59,27 +59,51 @@ export default function ExportPage() {
           <div className="mt-5 grid gap-4 sm:grid-cols-3">
             <a
               href={`${API_BASE}/api/runs/${runId}/export/people.csv`}
-              className="rounded-lg border border-slate-300 bg-slate-50 p-4 text-center hover:bg-slate-100"
+              className="group rounded-xl border border-slate-200 bg-slate-50/70 p-5 text-left transition hover:border-indigo-400 hover:bg-indigo-50/40 hover:shadow-sm"
             >
-              <div className="text-sm font-semibold text-slate-900">People CSV</div>
+              <div className="flex items-center justify-between">
+                <span className="rounded bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-800">
+                  CSV
+                </span>
+                <span className="text-xs font-semibold text-indigo-600 group-hover:underline">
+                  Download &rarr;
+                </span>
+              </div>
+              <div className="mt-3 text-sm font-semibold text-slate-900">People CSV</div>
               <div className="mt-1 text-xs text-slate-600">
                 One row per person with joined post traceability
               </div>
             </a>
             <a
               href={`${API_BASE}/api/runs/${runId}/export/pairs.csv`}
-              className="rounded-lg border border-slate-300 bg-slate-50 p-4 text-center hover:bg-slate-100"
+              className="group rounded-xl border border-slate-200 bg-slate-50/70 p-5 text-left transition hover:border-indigo-400 hover:bg-indigo-50/40 hover:shadow-sm"
             >
-              <div className="text-sm font-semibold text-slate-900">Person-Post Pairs CSV</div>
+              <div className="flex items-center justify-between">
+                <span className="rounded bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-800">
+                  CSV
+                </span>
+                <span className="text-xs font-semibold text-indigo-600 group-hover:underline">
+                  Download &rarr;
+                </span>
+              </div>
+              <div className="mt-3 text-sm font-semibold text-slate-900">Person-Post Pairs CSV</div>
               <div className="mt-1 text-xs text-slate-600">
                 One row per (person, post) pair with comment snippet
               </div>
             </a>
             <a
               href={`${API_BASE}/api/runs/${runId}/export/json`}
-              className="rounded-lg border border-slate-300 bg-slate-50 p-4 text-center hover:bg-slate-100"
+              className="group rounded-xl border border-slate-200 bg-slate-50/70 p-5 text-left transition hover:border-indigo-400 hover:bg-indigo-50/40 hover:shadow-sm"
             >
-              <div className="text-sm font-semibold text-slate-900">Full JSON</div>
+              <div className="flex items-center justify-between">
+                <span className="rounded bg-indigo-100 px-2 py-0.5 text-[11px] font-bold text-indigo-800">
+                  JSON
+                </span>
+                <span className="text-xs font-semibold text-indigo-600 group-hover:underline">
+                  Download &rarr;
+                </span>
+              </div>
+              <div className="mt-3 text-sm font-semibold text-slate-900">Full JSON</div>
               <div className="mt-1 text-xs text-slate-600">
                 Structured results, coverage report, and run metadata
               </div>
