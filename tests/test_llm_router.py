@@ -279,7 +279,7 @@ def test_groq_uses_json_object_and_gemini_recovers_from_400_schema(tmp_path):
 
 def test_build_llm_router_includes_secondary_models(tmp_path):
     router = build_llm_router(
-        Settings(groq_api_key="g", gemini_api_key="m"),
+        Settings(_env_file=None, groq_api_key="g", gemini_api_key="m"),
         cache=_make_cache(tmp_path),
     )
     chain = [(p.name, p.model) for p in router.providers]

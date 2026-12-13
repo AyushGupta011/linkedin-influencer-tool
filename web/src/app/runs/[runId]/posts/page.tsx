@@ -61,7 +61,7 @@ export default function PostsPage() {
       const updated = await apiFetch<PostRecord[]>(`/api/runs/${runId}/posts/search`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ limit: 10 }),
+        body: JSON.stringify({ limit: 20 }),
       });
       setPosts(
         updated.map((p, idx) => ({

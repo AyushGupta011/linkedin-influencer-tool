@@ -229,3 +229,61 @@ def test_api_search_manual_and_confirm_five_flow(tmp_path):
         assert confirmed[0]["date_source"] == "search_api"
         assert confirmed[1]["date_source"] == "manual"
         assert confirmed[4]["access_method"] == "manual_url"
+
+
+def test_two_pass_comment_biased_search_and_ranking():
+    queries_seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        import json as _json
+
+        q = _json.loads(request.read().decode("utf-8"))["q"]
+        queries_seen.append(q)
+        if '"comments"' in q:
+            return httpx.Response(
+                200,
+                json={
+                    "organic": [
+                        {
+                            "link": "https://www.linkedin.com/posts/low-comments-1",
+                            "title": "Alice on LinkedIn: K12 B2B Sales",
+                            "snippet": "2 comments - K12 outreach thoughts",
+                        },
+                        {
+                            "link": "https://www.linkedin.com/posts/high-comments-2",
+                            "title": "Bob on LinkedIn: K12 B2B Sales",
+                            "snippet": "18 comments from principals and trustees",
+                        },
+                    ]
+                },
+            )
+        return httpx.Response(
+            200,
+            json={
+                "organic": [
+                    {
+                        "link": "https://www.linkedin.com/posts/no-comments-3",
+                        "title": "Carol on LinkedIn: K12 B2B Sales",
+                        "snippet": "General overview of school software",
+                    }
+                ]
+            },
+        )
+
+    source = SearchApiPostSource(
+        provider="serper",
+        serper_api_key="k",
+        client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+    results = source.fetch_posts("K12 B2B Sales", limit=20)
+    assert len(queries_seen) == 2
+    assert '"comments"' in queries_seen[0]
+    assert '"comments"' not in queries_seen[1]
+    assert [r.url for r in results] == [
+        "https://www.linkedin.com/posts/high-comments-2",
+        "https://www.linkedin.com/posts/low-comments-1",
+        "https://www.linkedin.com/posts/no-comments-3",
+    ]
+    assert results[0].expected_comment_count == 18
+    assert results[1].expected_comment_count == 2
+    assert results[2].expected_comment_count is None

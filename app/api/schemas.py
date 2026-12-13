@@ -23,7 +23,7 @@ class CreateRunRequest(BaseModel):
 
 
 class PostSearchRequest(BaseModel):
-    limit: int = Field(default=10, ge=1, le=20)
+    limit: int = Field(default=20, ge=1, le=20)
 
 
 class ManualPostItem(BaseModel):

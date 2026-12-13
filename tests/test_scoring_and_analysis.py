@@ -270,10 +270,15 @@ def test_gemini_embedding_provider_batches_normalizes_and_handles_errors():
 
 def test_build_embedding_provider_selection():
     gem = build_embedding_provider(
-        Settings(embedding_provider="gemini", gemini_api_key="k", gemini_embedding_model="gemini-embedding-001")
+        Settings(
+            _env_file=None,
+            embedding_provider="gemini",
+            gemini_api_key="k",
+            gemini_embedding_model="gemini-embedding-001",
+        )
     )
     assert isinstance(gem, GeminiEmbeddingProvider)
     assert gem.model_name == "gemini-embedding-001"
 
-    st = build_embedding_provider(Settings(embedding_provider="sentence_transformer"))
+    st = build_embedding_provider(Settings(_env_file=None, embedding_provider="sentence_transformer"))
     assert isinstance(st, SentenceTransformerEmbeddingProvider)
