@@ -1,0 +1,36 @@
+﻿
+> school-influencer-discovery-web@0.1.0 build
+> next build
+
+   ▲ Next.js 15.5.29
+
+   Creating an optimized production build ...
+ ✓ Compiled successfully in 1583ms
+   Linting and checking validity of types ...
+   Collecting page data ...
+   Generating static pages (0/5) ...
+   Generating static pages (1/5) 
+   Generating static pages (2/5) 
+   Generating static pages (3/5) 
+ ✓ Generating static pages (5/5)
+   Finalizing page optimization ...
+   Collecting build traces ...
+
+Route (app)                                 Size  First Load JS
+┌ ○ /                                    2.24 kB         108 kB
+├ ○ /_not-found                            992 B         104 kB
+├ ○ /privacy                             2.23 kB         105 kB
+├ ƒ /runs/[runId]/analyze                 2.6 kB         109 kB
+├ ƒ /runs/[runId]/commenters             3.14 kB         109 kB
+├ ƒ /runs/[runId]/export                 2.31 kB         109 kB
+├ ƒ /runs/[runId]/posts                  3.62 kB         110 kB
+└ ƒ /runs/[runId]/results                3.89 kB         110 kB
++ First Load JS shared by all             103 kB
+  ├ chunks/255-73938ce8a8eac1ad.js       46.6 kB
+  ├ chunks/4bd1b696-c023c6e3521b1417.js  54.2 kB
+  └ other shared chunks (total)          1.99 kB
+
+
+○  (Static)   prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+

@@ -1,0 +1,37 @@
+﻿============================= test session starts =============================
+platform win32 -- Python 3.13.7, pytest-9.2.0, pluggy-1.7.0 -- C:\Users\AYUSH GUPTA\Desktop\linkedin-agent\.venv\Scripts\python.exe
+cachedir: .pytest_cache
+rootdir: C:\Users\AYUSH GUPTA\Desktop\linkedin-agent
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.16.0, asyncio-1.5.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=function, asyncio_default_test_loop_scope=function
+collecting ... collected 25 items
+
+tests/test_cli_and_api.py::test_cli_run_export_and_purge PASSED          [  4%]
+tests/test_cli_and_api.py::test_api_export_endpoints_and_purge_all PASSED [  8%]
+tests/test_commenter_import.py::test_csv_template_has_expected_columns PASSED [ 12%]
+tests/test_commenter_import.py::test_messy_csv_dedupe_truncation_redaction_and_rejections PASSED [ 16%]
+tests/test_commenter_import.py::test_api_upload_comments_csv_and_template PASSED [ 20%]
+tests/test_export_eval_purge.py::test_precision_at_10_and_ndcg_math PASSED [ 24%]
+tests/test_export_eval_purge.py::test_load_test_dataset_and_evaluate_cli PASSED [ 28%]
+tests/test_llm_router.py::test_fallback_from_groq_429_to_gemini PASSED   [ 32%]
+tests/test_llm_router.py::test_fallback_on_invalid_json_then_cache_hit PASSED [ 36%]
+tests/test_llm_router.py::test_retry_recovers_before_fallback PASSED     [ 40%]
+tests/test_llm_router.py::test_timeout_and_5xx_fallback_to_ollama PASSED [ 44%]
+tests/test_llm_router.py::test_all_providers_failed_raises PASSED        [ 48%]
+tests/test_llm_router.py::test_refuses_linkedin_outbound_http PASSED     [ 52%]
+tests/test_migrations_and_storage.py::test_migrations_are_idempotent PASSED [ 56%]
+tests/test_migrations_and_storage.py::test_confirm_requires_exactly_five_posts PASSED [ 60%]
+tests/test_migrations_and_storage.py::test_forbids_mixing_real_and_test_data PASSED [ 64%]
+tests/test_migrations_and_storage.py::test_purge_run_deletes_data PASSED [ 68%]
+tests/test_post_sources.py::test_serper_search_parses_posts_and_leaves_missing_fields_null PASSED [ 72%]
+tests/test_post_sources.py::test_tavily_search_adapter PASSED            [ 76%]
+tests/test_post_sources.py::test_search_api_rate_limit_and_timeout_raise_typed_error PASSED [ 80%]
+tests/test_post_sources.py::test_manual_post_source_validation_and_date_source PASSED [ 84%]
+tests/test_post_sources.py::test_api_search_manual_and_confirm_five_flow PASSED [ 88%]
+tests/test_scoring_and_analysis.py::test_embedding_similarity_and_keyword_baseline PASSED [ 92%]
+tests/test_scoring_and_analysis.py::test_pipeline_ranks_relevant_above_thin_and_caches PASSED [ 96%]
+tests/test_scoring_and_analysis.py::test_api_analyze_endpoint_and_failure_status PASSED [100%]
+
+============================= 25 passed in 4.64s ==============================

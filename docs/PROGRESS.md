@@ -83,3 +83,16 @@ What works:
 What does not work / is not built yet:
 - `data/eval/gold_template.csv` has not been labelled by the author yet, so real evaluation metrics are not available.
 - Remaining documentation (`README.md`, `docs/TECHNICAL_NOTE.md`, `docs/PRIVACY.md`, `docs/DEMO_SCRIPT.md`, `docs/NEEDS_FROM_AUTHOR.md`) and `docs/evidence/` outputs are scheduled for Phase 7.
+
+## Phase 7: Docs, Evidence, and Demo Script
+
+I wrote `README.md`, `docs/TECHNICAL_NOTE.md` (including the section "Data access: what I used, why, and the production path"), `docs/PRIVACY.md`, `docs/DEMO_SCRIPT.md`, `docs/NEEDS_FROM_AUTHOR.md`, and captured command evidence under `docs/evidence/`.
+
+What works:
+- Full backend test suite (`pytest -v`) passed 25/25 tests in 4.64s (`docs/evidence/pytest_output.txt`).
+- Production Next.js build (`npm run build` in `web/`) compiled all 7 App Router pages cleanly (`docs/evidence/nextjs_build.txt`).
+- Live smoke test against `uvicorn` (port 8000) and `next start` (port 3000) returned HTTP 200 on `/health`, loaded 5 test posts and 30 test commenters via `/api/runs/{run_id}/load-test-dataset`, served HTTP 200 on `/`, `/runs/{run_id}/posts`, `/runs/{run_id}/results`, and `/privacy`, and purged the test run cleanly (`docs/evidence/server_smoke.txt`).
+
+What remains for the author:
+- Supply `.env` API keys, 5 real post URLs, hand-exported commenter CSV, and relevance labels in `data/eval/gold_template.csv`.
+- Fill `TODO(author)` placeholders in `README.md` and capture UI screenshots into `docs/evidence/`.
