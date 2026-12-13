@@ -14,6 +14,7 @@ from app.adapters.llm.groq_provider import GroqProvider
 from app.adapters.llm.router import LLMRouter
 from app.adapters.storage.db import make_engine, make_session_factory
 from app.adapters.storage.migrations import run_migrations
+from app.config import Settings
 from app.main import create_app
 
 
@@ -187,3 +188,32 @@ def test_api_export_endpoints_and_purge_all(tmp_path):
         purge_resp = client.delete("/api/runs")
         assert purge_resp.status_code == 200
         assert purge_resp.json()["purged_runs"] == 1
+
+
+def test_vercel_cors_and_demo_test_only_guard(tmp_path):
+    app = create_app()
+    engine = make_engine(f"sqlite:///{(tmp_path / 'api_cors.db').as_posix()}")
+    run_migrations(engine)
+    app.state.engine = engine
+    app.state.session_factory = make_session_factory(engine)
+    app.state.settings = Settings(demo_test_only=True)
+
+    with TestClient(app) as client:
+        cors_resp = client.options(
+            "/api/runs",
+            headers={
+                "Origin": "https://school-influencer-demo.vercel.app",
+                "Access-Control-Request-Method": "POST",
+            },
+        )
+        assert cors_resp.status_code == 200
+        assert (
+            cors_resp.headers.get("access-control-allow-origin")
+            == "https://school-influencer-demo.vercel.app"
+        )
+
+        blocked = client.post("/api/runs", json={"phrase": "K12 B2B Sales", "data_label": "REAL"})
+        assert blocked.status_code == 403
+
+        allowed = client.post("/api/runs", json={"phrase": "K12 B2B Sales", "data_label": "TEST"})
+        assert allowed.status_code == 201

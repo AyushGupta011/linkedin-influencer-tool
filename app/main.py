@@ -40,15 +40,20 @@ def create_app() -> FastAPI:
 
     application.add_middleware(
         CORSMiddleware,
-        allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
+        allow_origins=settings.cors_origins_list,
+        allow_origin_regex=settings.cors_origin_regex or None,
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
     )
 
     @application.get("/health")
-    def health() -> dict[str, str]:
-        return {"status": "ok", "env": settings.app_env}
+    def health() -> dict[str, str | bool]:
+        return {
+            "status": "ok",
+            "env": settings.app_env,
+            "demo_test_only": settings.demo_test_only,
+        }
 
     application.include_router(runs_router)
     application.include_router(posts_router)

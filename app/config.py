@@ -25,6 +25,9 @@ class Settings(BaseSettings):
     app_env: str = "development"
     database_url: str = f"sqlite:///{(PROJECT_ROOT / 'data' / 'app.db').as_posix()}"
     log_level: str = "INFO"
+    demo_test_only: bool = False
+    cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
+    cors_origin_regex: str = r"https://.*\.vercel\.app"
 
     # Search API configuration
     search_provider: str = "serper"
@@ -61,6 +64,10 @@ class Settings(BaseSettings):
     @property
     def provider_chain_list(self) -> list[str]:
         return [p.strip().lower() for p in self.llm_provider_chain.split(",") if p.strip()]
+
+    @property
+    def cors_origins_list(self) -> list[str]:
+        return [o.strip().rstrip("/") for o in self.cors_origins.split(",") if o.strip()]
 
 
 @lru_cache(maxsize=1)

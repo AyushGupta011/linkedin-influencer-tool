@@ -8,7 +8,7 @@ from fastapi import APIRouter, HTTPException, Request
 
 from app.adapters.storage.repository import SqliteRunRepository
 from app.api.schemas import CreateRunRequest, RunDetailResponse
-from app.domain.models import RunRecord
+from app.domain.models import DataLabel, RunRecord
 
 router = APIRouter(prefix="/api/runs", tags=["runs"])
 
@@ -19,6 +19,12 @@ def get_repo(request: Request) -> SqliteRunRepository:
 
 @router.post("", response_model=RunRecord, status_code=201)
 def create_run(payload: CreateRunRequest, request: Request) -> RunRecord:
+    settings = request.app.state.settings
+    if getattr(settings, "demo_test_only", False) and payload.data_label == DataLabel.REAL:
+        raise HTTPException(
+            status_code=403,
+            detail="Public demo mode is restricted to labelled TEST DATA runs.",
+        )
     repo = get_repo(request)
     run_id = uuid.uuid4().hex[:12]
     return repo.create_run(run_id=run_id, phrase=payload.phrase.strip(), data_label=payload.data_label)

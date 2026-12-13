@@ -19,6 +19,8 @@ const WORKFLOW_STEPS = [
   { num: "4", title: "Traceable Export", desc: "People CSV, Pairs CSV, and JSON with audit fields" },
 ];
 
+const DEMO_TEST_ONLY = process.env.NEXT_PUBLIC_DEMO_TEST_ONLY === "true";
+
 export default function HomePage() {
   const router = useRouter();
   const [phrase, setPhrase] = useState("K12 B2B Sales");
@@ -109,14 +111,16 @@ export default function HomePage() {
               className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 shadow-sm transition focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
             />
           </div>
-          <button
-            type="button"
-            disabled={loading || phrase.trim().length < 2}
-            onClick={() => handleCreateRun("REAL", false)}
-            className="rounded-lg bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700 disabled:opacity-50"
-          >
-            {loading ? "Starting..." : "New Run (Real Data)"}
-          </button>
+          {!DEMO_TEST_ONLY && (
+            <button
+              type="button"
+              disabled={loading || phrase.trim().length < 2}
+              onClick={() => handleCreateRun("REAL", false)}
+              className="rounded-lg bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700 disabled:opacity-50"
+            >
+              {loading ? "Starting..." : "New Run (Real Data)"}
+            </button>
+          )}
           <button
             type="button"
             disabled={loading || phrase.trim().length < 2}
