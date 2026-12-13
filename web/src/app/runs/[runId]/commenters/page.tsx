@@ -386,18 +386,40 @@ export default function CommentersPage() {
                   <label className="block text-xs font-medium text-slate-600">
                     Which of your 5 confirmed posts did you copy these comments from?
                   </label>
-                  <select
-                    value={selectedPostUrl}
-                    onChange={(e) => setSelectedPostUrl(e.target.value)}
-                    className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
-                  >
-                    {confirmedPosts.map((p, idx) => (
-                      <option key={p.url} value={p.url}>
-                        Post {idx + 1}: {p.author ? `${p.author} — ` : ""}
-                        {p.url}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="mt-1 flex items-center gap-2">
+                    <select
+                      value={selectedPostUrl}
+                      onChange={(e) => setSelectedPostUrl(e.target.value)}
+                      className="min-w-0 flex-1 rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
+                    >
+                      {confirmedPosts.map((p, idx) => (
+                        <option key={p.url} value={p.url}>
+                          Post {idx + 1}: {p.author ? `${p.author} — ` : ""}
+                          {p.url}
+                        </option>
+                      ))}
+                    </select>
+                    {selectedPostUrl && (
+                      <a
+                        href={selectedPostUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="shrink-0 rounded-md border border-indigo-300 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+                      >
+                        Open Post &nearr;
+                      </a>
+                    )}
+                  </div>
+                  {selectedPostUrl && (
+                    <a
+                      href={selectedPostUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="mt-1 inline-block break-all font-mono text-[11px] text-indigo-600 hover:underline"
+                    >
+                      {selectedPostUrl}
+                    </a>
+                  )}
                 </div>
                 <label className="flex items-center gap-2 self-end pb-2 text-sm text-slate-700">
                   <input
@@ -637,8 +659,15 @@ export default function CommentersPage() {
                   <tbody className="divide-y divide-slate-100">
                     {coverage.per_post.map((p) => (
                       <tr key={p.post_url}>
-                        <td className="px-3 py-2 font-mono text-xs text-slate-700">
-                          {p.post_url}
+                        <td className="px-3 py-2 font-mono text-xs">
+                          <a
+                            href={p.post_url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="break-all text-indigo-600 hover:underline"
+                          >
+                            {p.post_url}
+                          </a>
                         </td>
                         <td className="px-3 py-2 text-slate-700">
                           {p.post_author || "not available"}
