@@ -1,17 +1,25 @@
 # School Influencer Discovery Tool
 
-Built by TODO(author): add your name as a take-home assignment for an AI Intern role at EDXSO.
+An AI-assisted outreach discovery platform for identifying and ranking K-12 school-ecosystem influencers—such as education consultants, advisors, former principals, school directors, trustees, and multi-school operators—from LinkedIn post discussions.
 
-This tool takes a topic phrase (demo phrase: `K12 B2B Sales`), discovers 5 recent LinkedIn posts through a search API or manual URL entry, imports commenter exports from CSV, scores each unique commenter with local embeddings and a free-tier LLM fallback chain, and exports ranked outreach candidates with full post-to-commenter traceability.
+Given a topic phrase (for example, `K12 B2B Sales`), the tool discovers 5 recent LinkedIn posts via a search API or manual URL entry, imports commenters through CSV upload, spreadsheet paste, or copied comment blocks, scores each unique commenter with embeddings and a multi-provider LLM fallback chain, and exports ranked outreach candidates with full post-to-commenter traceability.
 
-No automated requests are ever sent to `linkedin.com`. Real LinkedIn data enters only through search API snippets or CSVs and URLs supplied by the operator.
+No automated requests are ever sent to `linkedin.com`. Real LinkedIn data enters only through search API snippets or URLs, CSVs, and copied comments supplied by the user.
 
+Maintainer: TODO(author): add your name
 Demo recording: TODO(author): add Loom or video walkthrough link.
 Live test-only demo URL (if deployed): TODO(author): add URL (must use only `data/test/`, never real people's data).
 
 ## Tested environment
 
-I built and tested this project on Windows with Python 3.13.7, Node.js v22.14.0, and npm 10.9.2.
+Built and tested on Windows with Python 3.13.7, Node.js v22.14.0, and npm 10.9.2.
+
+## How it works
+
+1. **Post discovery (`SearchApiPostSource` / `ManualUrlPostSource`)**: Searches `site:linkedin.com/posts "<phrase>"` via Serper.dev or Tavily (or accepts manually pasted post URLs), tracks `access_method` and `date_source`, and requires confirming 5 posts before continuing.
+2. **Commenter import & coverage**: Supports downloading a pre-filled 5-post CSV template, uploading a CSV, pasting rows from Excel/Google Sheets, adding rows inline, or pasting copied LinkedIn comment blocks per post. Profiles are canonicalized and deduplicated across posts, PII patterns (emails/phones) are redacted, and expected vs. imported counts are tracked per post.
+3. **AI analysis & ranking**: Combines semantic persona similarity (`gemini-embedding-001` by default, or optional local `sentence-transformers/all-MiniLM-L6-v2`) with structured LLM classification across `groq -> gemini -> ollama`, engagement context signals, and a keyword baseline for comparison.
+4. **Export & privacy controls**: Exports per-person CSV (`people.csv`), per-pair CSV (`pairs.csv`), and full JSON (`results.json`), with one-click UI and CLI data purge controls.
 
 ## Setup
 
@@ -23,7 +31,7 @@ Copy `.env.example` to `.env` and fill in your API keys:
 Copy-Item .env.example .env
 ```
 
-Never commit `.env`. Check `.env.example` for all supported variables: `SERPER_API_KEY` or `TAVILY_API_KEY` for post search, `GROQ_API_KEY` and `GEMINI_API_KEY` for LLM classification, and `OLLAMA_BASE_URL` / `OLLAMA_MODEL` if you run Ollama locally as a third fallback.
+Never commit `.env`. Check `.env.example` for all supported variables: `SERPER_API_KEY` or `TAVILY_API_KEY` for post search, `GROQ_API_KEY` and `GEMINI_API_KEY` for LLM classification and Gemini embeddings, and `OLLAMA_BASE_URL` / `OLLAMA_MODEL` if you run Ollama locally as a fallback.
 
 ### 2. Backend (Python + FastAPI + SQLite)
 
@@ -43,14 +51,14 @@ Run the test suite:
 Start the FastAPI backend:
 
 ```powershell
-.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
 SQLite migrations in `app/adapters/storage/migrations.py` run automatically when the server starts or when the CLI initializes storage.
 
 ### 3. Frontend (Next.js + Tailwind)
 
-Install dependencies and build or run the dev server:
+Install dependencies and start the dev server:
 
 ```powershell
 cd web
@@ -60,7 +68,7 @@ npm run dev
 
 Open `http://127.0.0.1:3000`. If your backend runs on another address, set `NEXT_PUBLIC_API_URL` in `.env` or `web/.env.local`.
 
-Note on Windows package installation: `pnpm install` failed in this environment with Windows `os error 5` while creating symlinks inside `node_modules/.pnpm`, so I used `npm install`.
+Note on Windows package installation: `pnpm install` failed in this environment with Windows `os error 5` while creating symlinks inside `node_modules/.pnpm`, so `npm install` was used instead.
 
 ## Running the CLI
 
@@ -87,4 +95,6 @@ Delete stored data for a single run or for all runs:
 
 ## Project layout
 
-`app/domain/` holds framework-independent Pydantic models, adapter protocols, URL validation, scoring logic, and evaluation metrics. `app/adapters/` contains the LLM router (`groq`, `gemini`, `ollama`), embeddings (`GeminiEmbeddingProvider` using `gemini-embedding-001` by default for lightweight cloud/Render deployment, or optional local `sentence-transformers/all-MiniLM-L6-v2` via `EMBEDDING_PROVIDER=sentence_transformer`), search/manual/CSV sources, and SQLite storage. `app/services/` coordinates analysis and export, `app/api/` exposes FastAPI routes, `app/cli.py` provides the CLI, and `web/` contains the Next.js App Router UI.
+`app/domain/` holds framework-independent Pydantic models, adapter protocols, URL validation, scoring logic, and evaluation metrics. `app/adapters/` contains the LLM router (`groq`, `gemini`, `ollama`), embeddings (`GeminiEmbeddingProvider` using `gemini-embedding-001` by default for lightweight deployment, or optional local `sentence-transformers/all-MiniLM-L6-v2` via `EMBEDDING_PROVIDER=sentence_transformer`), search/manual/CSV sources, and SQLite storage. `app/services/` coordinates analysis and export, `app/api/` exposes FastAPI routes, `app/cli.py` provides the CLI, and `web/` contains the Next.js App Router UI.
+
+Additional documentation lives in `docs/TECHNICAL_NOTE.md`, `docs/PRIVACY.md`, `docs/EVALUATION.md`, and `docs/DEMO_SCRIPT.md`.
