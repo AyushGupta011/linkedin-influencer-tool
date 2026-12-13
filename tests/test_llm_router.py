@@ -290,3 +290,38 @@ def test_build_llm_router_includes_secondary_models(tmp_path):
         ("gemini", "gemini-2.5-flash-lite"),
         ("ollama", "llama3.2:3b"),
     ]
+
+
+def test_404_model_not_found_falls_back_immediately_without_retry(tmp_path):
+    gemini_calls = 0
+
+    def gemini_404(_request: httpx.Request) -> httpx.Response:
+        nonlocal gemini_calls
+        gemini_calls += 1
+        return httpx.Response(404, json={"error": {"message": "model not found"}})
+
+    def groq_ok(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "model": "llama-3.1-8b-instant",
+                "choices": [{"message": {"content": json.dumps({"label": "advisor", "score": 80})}}],
+            },
+        )
+
+    gemini = GeminiProvider(
+        api_key="k1",
+        model="gemini-missing",
+        client=httpx.Client(transport=httpx.MockTransport(gemini_404)),
+    )
+    groq = GroqProvider(
+        api_key="k2",
+        model="llama-3.1-8b-instant",
+        client=httpx.Client(transport=httpx.MockTransport(groq_ok)),
+    )
+    router = LLMRouter(providers=[gemini, groq], cache=_make_cache(tmp_path), max_retries=1)
+    res, meta = router.complete_structured(system_prompt="s", user_prompt="u", schema=SampleOutput)
+    assert gemini_calls == 1
+    assert res.label == "advisor"
+    assert meta.provider == "groq"
+    assert any("HTTP 404" in r for r in meta.fallback_reasons)

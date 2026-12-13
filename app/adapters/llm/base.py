@@ -20,6 +20,10 @@ class ProviderConfigError(LLMError):
     """Provider is missing credentials or configuration."""
 
 
+class ProviderUnavailableError(LLMError):
+    """Provider returned HTTP 401/403/404 (model missing or auth rejected); fall back immediately."""
+
+
 class ProviderRateLimitError(LLMError):
     """Provider returned HTTP 429."""
 

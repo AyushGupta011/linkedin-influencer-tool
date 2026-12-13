@@ -14,6 +14,7 @@ from app.adapters.llm.base import (
     ProviderSchemaError,
     ProviderServerError,
     ProviderTimeoutError,
+    ProviderUnavailableError,
     enforce_non_linkedin_endpoint,
     parse_and_validate_json,
 )
@@ -88,6 +89,8 @@ class GroqProvider:
 
         if resp.status_code == 429:
             raise ProviderRateLimitError("Groq HTTP 429 rate limit")
+        if resp.status_code in {401, 403, 404}:
+            raise ProviderUnavailableError(f"Groq HTTP {resp.status_code}")
         if resp.status_code >= 400:
             err_code = ""
             try:

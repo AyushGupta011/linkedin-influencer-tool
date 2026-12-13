@@ -13,6 +13,7 @@ from app.adapters.llm.base import (
     ProviderSchemaError,
     ProviderServerError,
     ProviderTimeoutError,
+    ProviderUnavailableError,
     enforce_non_linkedin_endpoint,
     parse_and_validate_json,
 )
@@ -76,6 +77,8 @@ class OllamaProvider:
 
         if resp.status_code == 429:
             raise ProviderRateLimitError("Ollama HTTP 429")
+        if resp.status_code == 404:
+            raise ProviderUnavailableError(f"Ollama HTTP 404 (model {self.model} not pulled)")
         if resp.status_code >= 400:
             raise ProviderServerError(f"Ollama HTTP {resp.status_code}")
 

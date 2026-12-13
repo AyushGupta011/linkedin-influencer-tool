@@ -14,6 +14,7 @@ from app.adapters.llm.base import (
     ProviderConfigError,
     ProviderRateLimitError,
     ProviderSchemaError,
+    ProviderUnavailableError,
     compute_prompt_hash,
     parse_and_validate_json,
 )
@@ -131,6 +132,20 @@ class LLMRouter:
                 except ProviderConfigError as exc:
                     reason = f"{provider.name}: {exc}"
                     fallback_reasons.append(reason)
+                    break
+                except ProviderUnavailableError as exc:
+                    latency_ms = round((time.perf_counter() - start) * 1000.0, 2)
+                    err_name = type(exc).__name__
+                    logger.warning(
+                        "llm_call hash=%s provider=%s model=%s cache_hit=false attempt=%d latency_ms=%.2f outcome=fallback error=%s",
+                        hash_prefix,
+                        provider.name,
+                        provider.model,
+                        attempt,
+                        latency_ms,
+                        err_name,
+                    )
+                    fallback_reasons.append(f"{provider.name} ({provider.model}): {err_name} - {exc}")
                     break
                 except LLMError as exc:
                     latency_ms = round((time.perf_counter() - start) * 1000.0, 2)
