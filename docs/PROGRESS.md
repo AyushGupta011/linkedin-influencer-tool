@@ -42,3 +42,17 @@ What works:
 
 What does not work / is not built yet:
 - Local embeddings, LLM classification/scoring pipeline, CLI, export, and Next.js UI remain unbuilt.
+
+## Phase 4: AI Analysis and Ranking
+
+I implemented the local embedding provider (`sentence-transformers/all-MiniLM-L6-v2`, Apache-2.0 license), domain scoring logic (`app/domain/scoring.py`), the `analyze_run` orchestration pipeline (`app/services/pipeline.py`), and the analysis endpoints (`POST /api/runs/{run_id}/analyze`, `GET /api/runs/{run_id}/results`).
+
+What works:
+- `SentenceTransformerEmbeddingProvider` loads `sentence-transformers/all-MiniLM-L6-v2` locally on CPU and produces 384-dimensional L2-normalized vectors.
+- The scoring pipeline computes embedding cosine similarity against `config/personas.yaml`, executes structured LLM indicator classification via `LLMRouter` with prompt-hash caching, evaluates engagement context (post count out of 5, substantive vs generic comment length, school-sector expertise), combines them using configurable weights (`0.35 / 0.45 / 0.20`), and computes a plain keyword baseline score alongside the full score.
+- Missing profile fields stay `null`, and thin profiles are instructed to score low with low confidence and `data_sufficiency=insufficient`.
+- Verification: `.venv\Scripts\python.exe -m pytest -v` passed 21/21 tests in 3.16s, and running `SentenceTransformerEmbeddingProvider().embed_texts(...)` directly returned 2 vectors of dimension 384 from local cache.
+
+What does not work / is not built yet:
+- Live LLM classification calls require `GROQ_API_KEY` or `GEMINI_API_KEY` in `.env` (or a running local Ollama instance).
+- Export (CSV/JSON), purge CLI, evaluation (`precision@10` / `nDCG`), labelled test dataset, and Next.js UI remain unbuilt.

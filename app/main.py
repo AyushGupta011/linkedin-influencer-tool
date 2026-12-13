@@ -10,6 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.adapters.storage.db import make_engine, make_session_factory
 from app.adapters.storage.migrations import run_migrations
+from app.api.routes_analysis import router as analysis_router
 from app.api.routes_commenters import router as commenters_router
 from app.api.routes_posts import router as posts_router
 from app.api.routes_runs import router as runs_router
@@ -51,6 +52,7 @@ def create_app() -> FastAPI:
     application.include_router(runs_router)
     application.include_router(posts_router)
     application.include_router(commenters_router)
+    application.include_router(analysis_router)
 
     return application
 
