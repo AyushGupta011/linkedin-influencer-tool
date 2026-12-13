@@ -29,3 +29,16 @@ What works:
 What does not work / is not built yet:
 - Live Serper/Tavily searches are unverified until an API key is supplied in `.env`.
 - Commenter CSV import, AI scoring, CLI, export, and Next.js UI remain unbuilt.
+
+## Phase 3: Commenter Import
+
+I implemented `CsvCommenterSource`, `TestDatasetCommenterSource`, downloadable CSV template generation, cross-post deduplication by canonical profile URL, per-post coverage reporting, and FastAPI routes (`/api/templates/comments.csv`, `/api/runs/{run_id}/commenters`, `/api/runs/{run_id}/commenters/upload`).
+
+What works:
+- CSV import validates `post_url` against the run's 5 confirmed posts, validates `profile_url` (`linkedin.com/in/<slug>` for `REAL` runs, `example.invalid/in/<slug>` for `TEST` runs), preserves missing `headline`/`organisation`/`location` as `null`, scrubs email/phone patterns, and truncates comment snippets to 300 characters.
+- Cross-post deduplication merges multiple comments from the same canonical profile URL into a single commenter record with full post-link traceability, while reporting rejected rows with line numbers and reasons.
+- Completeness checking computes expected versus imported counts per post and flags gaps in `CoverageReport`.
+- Verification: `.venv\Scripts\python.exe -m pytest -v` passed 18/18 tests in 2.27s, and probing `GET http://127.0.0.1:8000/api/templates/comments.csv` returned the 7-column CSV header.
+
+What does not work / is not built yet:
+- Local embeddings, LLM classification/scoring pipeline, CLI, export, and Next.js UI remain unbuilt.

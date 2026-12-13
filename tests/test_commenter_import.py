@@ -1,0 +1,142 @@
+"""Phase 3 tests: commenter CSV template, messy CSV validation, cross-post dedupe, and coverage."""
+
+from __future__ import annotations
+
+from fastapi.testclient import TestClient
+
+from app.adapters.sources.csv_commenters import (
+    CsvCommenterSource,
+    deduplicate_commenters_and_build_coverage,
+    generate_comments_csv_template,
+)
+from app.adapters.storage.db import make_engine, make_session_factory
+from app.adapters.storage.migrations import run_migrations
+from app.domain.models import AccessMethod, DataLabel, PostRecord
+from app.main import create_app
+
+
+def test_csv_template_has_expected_columns():
+    tpl = generate_comments_csv_template()
+    assert tpl.strip() == "post_url,name,profile_url,headline,organisation,location,comment_text"
+
+
+def test_messy_csv_dedupe_truncation_redaction_and_rejections():
+    confirmed_posts = [
+        PostRecord(
+            id=i,
+            run_id="r1",
+            url=f"https://www.linkedin.com/posts/k12-post-{i}",
+            author=f"Author {i}",
+            access_method=AccessMethod.MANUAL_URL,
+            expected_comment_count=3 if i == 1 else 1,
+            confirmed=True,
+            data_label=DataLabel.REAL,
+        )
+        for i in range(1, 6)
+    ]
+
+    long_comment = "Great point on school partnerships! " + ("x" * 350)
+    messy_csv = (
+        "\ufeffpost_url,name,profile_url,headline,organisation,location,comment_text\n"
+        # Row 2: valid, has email & phone to scrub, trailing slash + query params on URLs
+        "https://linkedin.com/posts/k12-post-1/?utm=abc,  Asha   Mehta ,https://in.linkedin.com/in/Asha-Mehta/?trk=x,Education Consultant,,Bengaluru,Reach me at asha@example.com or +91 98765 43210 about K12\n"
+        # Row 3: same person on post 2, missing headline on row 3 -> keeps headline from row 2, merges organisation!
+        "https://www.linkedin.com/posts/k12-post-2,Asha Mehta,https://www.linkedin.com/in/asha-mehta,,EdBridge Advisory,,Agreeing with multi-school outreach challenges\n"
+        # Row 4: valid person on post 1 with missing optional fields -> must stay None, comment >300 chars truncated
+        f"https://www.linkedin.com/posts/k12-post-1,Vikram Rao,https://www.linkedin.com/in/vikram-rao,,,,{long_comment}\n"
+        # Row 5: invalid profile URL (company page) -> rejected
+        "https://www.linkedin.com/posts/k12-post-1,Bad Company,https://www.linkedin.com/company/some-school,,,,Hello\n"
+        # Row 6: post URL not in confirmed 5 -> rejected
+        "https://www.linkedin.com/posts/unconfirmed-99,Ghost User,https://www.linkedin.com/in/ghost-user,,,,Nice\n"
+        # Row 7: missing name -> rejected
+        "https://www.linkedin.com/posts/k12-post-1,,https://www.linkedin.com/in/no-name,,,,Hello\n"
+        # Row 8: test domain mixed into REAL run -> rejected
+        "https://www.linkedin.com/posts/k12-post-1,Test Person 01,https://example.invalid/in/test-person-01,,,,Test\n"
+    )
+
+    source = CsvCommenterSource(
+        csv_text=messy_csv,
+        confirmed_post_urls={p.url for p in confirmed_posts},
+        data_label=DataLabel.REAL,
+    )
+    valid_rows, raw_rejected = source.load_rows()
+    assert len(valid_rows) == 3
+    assert len(raw_rejected) == 4
+
+    commenters, coverage = deduplicate_commenters_and_build_coverage(
+        run_id="r1",
+        confirmed_posts=confirmed_posts,
+        valid_rows=valid_rows,
+        raw_rejected=raw_rejected,
+    )
+
+    assert len(commenters) == 2
+    asha = next(c for c in commenters if c.name == "Asha Mehta")
+    assert asha.canonical_profile_url == "https://www.linkedin.com/in/asha-mehta"
+    assert asha.current_role == "Education Consultant"
+    assert asha.organisation == "EdBridge Advisory"
+    assert asha.location == "Bengaluru"
+    assert len(asha.posts) == 2
+    assert "[redacted-email]" in asha.posts[0].comment_snippet
+    assert "[redacted-phone]" in asha.posts[0].comment_snippet
+
+    vikram = next(c for c in commenters if c.name == "Vikram Rao")
+    assert vikram.current_role is None
+    assert vikram.organisation is None
+    assert vikram.location is None
+    assert len(vikram.posts[0].comment_snippet) == 300
+
+    # Coverage report: post 1 expected 3, imported 2 -> has_gap True
+    assert coverage.total_rows_read == 7
+    assert coverage.accepted_rows == 3
+    assert coverage.unique_commenters == 2
+    assert len(coverage.rejected_rows) == 4
+    post1_cov = coverage.per_post[0]
+    assert post1_cov.expected_comment_count == 3
+    assert post1_cov.imported_comment_count == 2
+    assert post1_cov.has_gap is True
+    assert "gap: 1" in post1_cov.note
+
+
+def test_api_upload_comments_csv_and_template(tmp_path):
+    app = create_app()
+    engine = make_engine(f"sqlite:///{(tmp_path / 'api_p3.db').as_posix()}")
+    run_migrations(engine)
+    app.state.engine = engine
+    app.state.session_factory = make_session_factory(engine)
+
+    with TestClient(app) as client:
+        tpl_resp = client.get("/api/templates/comments.csv")
+        assert tpl_resp.status_code == 200
+        assert "post_url,name,profile_url" in tpl_resp.text
+
+        run_id = client.post(
+            "/api/runs", json={"phrase": "K12 B2B Sales", "data_label": "TEST"}
+        ).json()["id"]
+
+        posts = [
+            {
+                "url": f"https://example.invalid/posts/test-post-{i}",
+                "author": f"Test Author {i}",
+                "post_date": "2026-12-01",
+                "expected_comment_count": 2,
+            }
+            for i in range(1, 6)
+        ]
+        confirm_resp = client.post(f"/api/runs/{run_id}/posts/confirm", json={"posts": posts})
+        assert confirm_resp.status_code == 200
+
+        csv_payload = (
+            "post_url,name,profile_url,headline,organisation,location,comment_text\n"
+            "https://example.invalid/posts/test-post-1,Test Person 01,https://example.invalid/in/test-person-01,School Advisor,,Delhi,Great post\n"
+            "https://example.invalid/posts/test-post-2,Test Person 01,https://example.invalid/in/test-person-01,,,Delhi,Following up\n"
+        )
+        up_resp = client.post(
+            f"/api/runs/{run_id}/commenters/upload",
+            files={"file": ("comments.csv", csv_payload.encode("utf-8"), "text/csv")},
+        )
+        assert up_resp.status_code == 200
+        body = up_resp.json()
+        assert body["coverage"]["unique_commenters"] == 1
+        assert body["commenters"][0]["posts"][0]["post_url"] == "https://example.invalid/posts/test-post-1"
+        assert body["coverage"]["per_post"][0]["has_gap"] is True
