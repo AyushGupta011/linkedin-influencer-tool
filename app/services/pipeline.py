@@ -32,20 +32,40 @@ logger = logging.getLogger("app.pipeline")
 
 
 def build_llm_router(settings: Settings, cache: SqliteLLMCache) -> LLMRouter:
-    """Build ordered LLM fallback chain from Settings."""
-    registry: dict[str, LLMProvider] = {
+    """Build ordered LLM fallback chain with primary + secondary models per provider."""
+    primary: dict[str, LLMProvider] = {
         "groq": GroqProvider(api_key=settings.groq_api_key, model=settings.groq_model),
         "gemini": GeminiProvider(api_key=settings.gemini_api_key, model=settings.gemini_model),
         "ollama": OllamaProvider(
             base_url=settings.ollama_base_url, model=settings.ollama_model
         ),
     }
-    providers = [registry[name] for name in settings.provider_chain_list if name in registry]
+    secondary: dict[str, LLMProvider] = {}
+    if settings.groq_fallback_model and settings.groq_fallback_model != settings.groq_model:
+        secondary["groq"] = GroqProvider(
+            api_key=settings.groq_api_key, model=settings.groq_fallback_model
+        )
+    if settings.gemini_fallback_model and settings.gemini_fallback_model != settings.gemini_model:
+        secondary["gemini"] = GeminiProvider(
+            api_key=settings.gemini_api_key, model=settings.gemini_fallback_model
+        )
+
+    providers: list[LLMProvider] = []
+    chain = settings.provider_chain_list
+    for name in chain:
+        if name in primary:
+            providers.append(primary[name])
+    # Add secondary free-tier models before local Ollama fallback
+    ollama_idx = next((i for i, p in enumerate(providers) if p.name == "ollama"), len(providers))
+    extra = [secondary[name] for name in chain if name in secondary]
+    providers = providers[:ollama_idx] + extra + providers[ollama_idx:]
+
     return LLMRouter(
         providers=providers,
         cache=cache,
         max_retries=settings.llm_max_retries,
         timeout_seconds=settings.llm_timeout_seconds,
+        retry_backoff_seconds=1.5,
     )
 
 

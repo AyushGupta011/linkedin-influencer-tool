@@ -1,7 +1,8 @@
-"""Groq Chat Completions provider adapter with structured JSON support."""
+"""Groq Chat Completions provider adapter with JSON mode and Pydantic validation."""
 
 from __future__ import annotations
 
+import json
 from typing import TypeVar
 
 import httpx
@@ -21,7 +22,7 @@ TModel = TypeVar("TModel", bound=BaseModel)
 
 
 class GroqProvider:
-    """Calls Groq OpenAI-compatible chat completions endpoint."""
+    """Calls Groq OpenAI-compatible chat completions endpoint using json_object mode."""
 
     name = "groq"
     ENDPOINT = "https://api.groq.com/openai/v1/chat/completions"
@@ -51,22 +52,21 @@ class GroqProvider:
             raise ProviderConfigError("GROQ_API_KEY is not set")
 
         enforce_non_linkedin_endpoint(self.ENDPOINT)
-        json_schema = schema.model_json_schema()
+        schema_json = json.dumps(schema.model_json_schema(), ensure_ascii=True)
+        augmented_system = (
+            f"{system_prompt}\n\n"
+            "You must respond with a single valid JSON object matching this JSON Schema:\n"
+            f"{schema_json}"
+        )
+
         payload = {
             "model": self.model,
             "temperature": 0.1,
             "messages": [
-                {"role": "system", "content": system_prompt},
+                {"role": "system", "content": augmented_system},
                 {"role": "user", "content": user_prompt},
             ],
-            "response_format": {
-                "type": "json_schema",
-                "json_schema": {
-                    "name": schema.__name__,
-                    "strict": False,
-                    "schema": json_schema,
-                },
-            },
+            "response_format": {"type": "json_object"},
         }
         headers = {
             "Authorization": f"Bearer {self.api_key}",
@@ -88,10 +88,15 @@ class GroqProvider:
 
         if resp.status_code == 429:
             raise ProviderRateLimitError("Groq HTTP 429 rate limit")
-        if resp.status_code >= 500:
-            raise ProviderServerError(f"Groq HTTP {resp.status_code}")
         if resp.status_code >= 400:
-            raise ProviderServerError(f"Groq HTTP {resp.status_code}")
+            err_code = ""
+            try:
+                err_obj = resp.json().get("error", {})
+                err_code = str(err_obj.get("type") or err_obj.get("code") or "")
+            except ValueError:
+                pass
+            suffix = f" ({err_code})" if err_code else ""
+            raise ProviderServerError(f"Groq HTTP {resp.status_code}{suffix}")
 
         try:
             body = resp.json()

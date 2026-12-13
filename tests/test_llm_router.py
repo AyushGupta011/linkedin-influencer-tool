@@ -20,6 +20,8 @@ from app.adapters.llm.router import LLMRouter
 from app.adapters.storage.db import make_engine, make_session_factory
 from app.adapters.storage.migrations import run_migrations
 from app.adapters.storage.repository import SqliteLLMCache
+from app.config import Settings
+from app.services.pipeline import build_llm_router
 
 
 class SampleOutput(BaseModel):
@@ -236,3 +238,55 @@ def test_all_providers_failed_raises(tmp_path):
 def test_refuses_linkedin_outbound_http():
     with pytest.raises(ValueError, match="linkedin.com"):
         enforce_non_linkedin_endpoint("https://www.linkedin.com/posts/abc")
+
+
+def test_groq_uses_json_object_and_gemini_recovers_from_400_schema(tmp_path):
+    def groq_handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.read().decode("utf-8"))
+        assert body["response_format"] == {"type": "json_object"}
+        return httpx.Response(400, json={"error": {"type": "invalid_request_error"}})
+
+    gemini_payloads: list[dict] = []
+
+    def gemini_handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.read().decode("utf-8"))
+        gemini_payloads.append(body)
+        if "responseJsonSchema" in body["generationConfig"]:
+            return httpx.Response(400, json={"error": {"message": "schema unsupported"}})
+        return httpx.Response(
+            200,
+            json={
+                "modelVersion": "gemini-2.5-flash",
+                "candidates": [
+                    {"content": {"parts": [{"text": json.dumps({"label": "ok", "score": 70})}]}}
+                ],
+            },
+        )
+
+    groq = GroqProvider(
+        api_key="k1", client=httpx.Client(transport=httpx.MockTransport(groq_handler))
+    )
+    gemini = GeminiProvider(
+        api_key="k2", client=httpx.Client(transport=httpx.MockTransport(gemini_handler))
+    )
+    router = LLMRouter(providers=[groq, gemini], cache=_make_cache(tmp_path), max_retries=1)
+    res, meta = router.complete_structured(system_prompt="s", user_prompt="u", schema=SampleOutput)
+    assert res.label == "ok"
+    assert meta.provider == "gemini"
+    assert len(gemini_payloads) == 2
+    assert any("Groq HTTP 400" in r for r in meta.fallback_reasons)
+
+
+def test_build_llm_router_includes_secondary_models(tmp_path):
+    router = build_llm_router(
+        Settings(groq_api_key="g", gemini_api_key="m"),
+        cache=_make_cache(tmp_path),
+    )
+    chain = [(p.name, p.model) for p in router.providers]
+    assert chain == [
+        ("groq", "llama-3.3-70b-versatile"),
+        ("gemini", "gemini-2.5-flash"),
+        ("groq", "llama-3.1-8b-instant"),
+        ("gemini", "gemini-2.5-flash-lite"),
+        ("ollama", "llama3.2:3b"),
+    ]

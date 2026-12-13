@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import TypeVar
 
 import httpx
@@ -39,6 +40,25 @@ class GeminiProvider:
     def is_configured(self) -> bool:
         return bool(self.api_key)
 
+    def _post(
+        self,
+        endpoint: str,
+        payload: dict,
+        headers: dict[str, str],
+        timeout_seconds: float,
+    ) -> httpx.Response:
+        try:
+            if self._client is not None:
+                return self._client.post(
+                    endpoint, json=payload, headers=headers, timeout=timeout_seconds
+                )
+            with httpx.Client(timeout=timeout_seconds) as client:
+                return client.post(endpoint, json=payload, headers=headers)
+        except httpx.TimeoutException as exc:
+            raise ProviderTimeoutError("Gemini request timed out") from exc
+        except httpx.HTTPError as exc:
+            raise ProviderServerError(f"Gemini network error: {type(exc).__name__}") from exc
+
     def generate_structured(
         self,
         *,
@@ -53,6 +73,10 @@ class GeminiProvider:
         endpoint = f"{self.BASE_URL}/{self.model}:generateContent"
         enforce_non_linkedin_endpoint(endpoint)
 
+        headers = {
+            "x-goog-api-key": self.api_key,
+            "Content-Type": "application/json",
+        }
         payload = {
             "systemInstruction": {"parts": [{"text": system_prompt}]},
             "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
@@ -62,28 +86,34 @@ class GeminiProvider:
                 "responseJsonSchema": schema.model_json_schema(),
             },
         }
-        headers = {
-            "x-goog-api-key": self.api_key,
-            "Content-Type": "application/json",
-        }
 
-        try:
-            if self._client is not None:
-                resp = self._client.post(
-                    endpoint, json=payload, headers=headers, timeout=timeout_seconds
-                )
-            else:
-                with httpx.Client(timeout=timeout_seconds) as client:
-                    resp = client.post(endpoint, json=payload, headers=headers)
-        except httpx.TimeoutException as exc:
-            raise ProviderTimeoutError("Gemini request timed out") from exc
-        except httpx.HTTPError as exc:
-            raise ProviderServerError(f"Gemini network error: {type(exc).__name__}") from exc
+        resp = self._post(endpoint, payload, headers, timeout_seconds)
+
+        # Fallback to plain JSON mime mode if a Gemini model rejects responseJsonSchema with HTTP 400
+        if resp.status_code == 400:
+            schema_json = json.dumps(schema.model_json_schema(), ensure_ascii=True)
+            fallback_payload = {
+                "systemInstruction": {
+                    "parts": [
+                        {
+                            "text": (
+                                f"{system_prompt}\n\n"
+                                "Return a single valid JSON object matching this JSON Schema:\n"
+                                f"{schema_json}"
+                            )
+                        }
+                    ]
+                },
+                "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
+                "generationConfig": {
+                    "temperature": 0.1,
+                    "responseMimeType": "application/json",
+                },
+            }
+            resp = self._post(endpoint, fallback_payload, headers, timeout_seconds)
 
         if resp.status_code == 429:
             raise ProviderRateLimitError("Gemini HTTP 429 rate limit")
-        if resp.status_code >= 500:
-            raise ProviderServerError(f"Gemini HTTP {resp.status_code}")
         if resp.status_code >= 400:
             raise ProviderServerError(f"Gemini HTTP {resp.status_code}")
 

@@ -12,6 +12,7 @@ from app.adapters.llm.base import (
     AllProvidersFailedError,
     LLMError,
     ProviderConfigError,
+    ProviderRateLimitError,
     ProviderSchemaError,
     compute_prompt_hash,
     parse_and_validate_json,
@@ -33,11 +34,13 @@ class LLMRouter:
         cache: LLMCache | None = None,
         max_retries: int = 1,
         timeout_seconds: float = 20.0,
+        retry_backoff_seconds: float = 0.0,
     ) -> None:
         self.providers = providers
         self.cache = cache
         self.max_retries = max_retries
         self.timeout_seconds = timeout_seconds
+        self.retry_backoff_seconds = retry_backoff_seconds
 
     def complete_structured(
         self,
@@ -143,7 +146,10 @@ class LLMRouter:
                         outcome,
                         err_name,
                     )
-                    if attempt == max_attempts:
-                        fallback_reasons.append(f"{provider.name} ({provider.model}): {err_name}")
+                    if attempt < max_attempts:
+                        if isinstance(exc, ProviderRateLimitError) and self.retry_backoff_seconds > 0:
+                            time.sleep(self.retry_backoff_seconds)
+                    else:
+                        fallback_reasons.append(f"{provider.name} ({provider.model}): {err_name} - {exc}")
 
         raise AllProvidersFailedError(fallback_reasons)
