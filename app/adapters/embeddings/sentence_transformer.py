@@ -5,8 +5,6 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-import numpy as np
-
 logger = logging.getLogger("app.embeddings")
 
 
@@ -35,6 +33,8 @@ class SentenceTransformerEmbeddingProvider:
     def embed_texts(self, texts: list[str]) -> list[list[float]]:
         if not texts:
             return []
+        import numpy as np
+
         model = self._get_model()
         vectors = model.encode(
             texts,

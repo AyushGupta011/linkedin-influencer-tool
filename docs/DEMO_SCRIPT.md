@@ -13,7 +13,7 @@ Navigate to `2. Posts`. Show how `Search via API` queries Serper/Tavily (`site:l
 Navigate to `3. Commenters`. Point out the downloadable 7-column CSV template. Review the validation summary (`Rows Read`, `Accepted Rows`, `Unique Commenters`, `Rejected Rows` with explicit line-level reasons) and the per-post coverage table flagging posts where imported commenters are fewer than the visible comment count.
 
 ## 5. AI analysis and fallback chain (1.5 minutes)
-Navigate to `4. Run Analysis`. Click `Start Analysis`. Explain that local `all-MiniLM-L6-v2` embeddings compute persona alignment, while `LLMRouter` classifies commenters into school-ecosystem indicators with evidence quotes across `groq -> gemini -> ollama`, retrying once and caching by SHA-256 prompt hash.
+Navigate to `4. Run Analysis`. Click `Start Analysis`. Explain that `gemini-embedding-001` (or optional local `all-MiniLM-L6-v2`) computes persona alignment, while `LLMRouter` classifies commenters into school-ecosystem indicators with evidence quotes across `groq -> gemini -> ollama`, retrying once and caching by SHA-256 prompt hash.
 
 ## 6. Ranked results and explainability (2 minutes)
 Navigate to `5. Results`. Show sorting and filtering by indicator, `data_sufficiency`, and minimum score. Expand `Details` on a top-ranked person (e.g., `Test Person 01`) to show the exact score breakdown (embedding similarity 0.35, LLM classification 0.45, engagement context 0.20, keyword baseline), indicator evidence quotes, and linked posts. Then expand a low-ranked thin profile (`Test Person 25` or `Test Person 26`) to show `"not available"` for missing fields and low confidence / `insufficient` data sufficiency rather than guessing.

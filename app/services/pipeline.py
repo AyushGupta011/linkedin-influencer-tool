@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from app.adapters.embeddings.gemini_embedding import GeminiEmbeddingProvider
 from app.adapters.embeddings.sentence_transformer import SentenceTransformerEmbeddingProvider
 from app.adapters.llm.base import AllProvidersFailedError
 from app.adapters.llm.gemini_provider import GeminiProvider
@@ -48,12 +49,22 @@ def build_llm_router(settings: Settings, cache: SqliteLLMCache) -> LLMRouter:
     )
 
 
-def build_embedding_provider(settings: Settings) -> SentenceTransformerEmbeddingProvider:
-    """Build local sentence-transformers embedding provider."""
-    return SentenceTransformerEmbeddingProvider(
-        model_name=settings.embedding_model,
-        device=settings.embedding_device,
-    )
+def build_embedding_provider(settings: Settings) -> EmbeddingProvider:
+    """Build configured embedding provider (Gemini API by default, or local sentence-transformers)."""
+    provider = settings.embedding_provider.strip().lower()
+    if provider == "gemini":
+        return GeminiEmbeddingProvider(
+            api_key=settings.gemini_api_key,
+            model_name=settings.gemini_embedding_model,
+            output_dimensionality=settings.gemini_embedding_dimensions,
+            timeout_seconds=settings.llm_timeout_seconds,
+        )
+    if provider == "sentence_transformer":
+        return SentenceTransformerEmbeddingProvider(
+            model_name=settings.embedding_model,
+            device=settings.embedding_device,
+        )
+    raise ValueError(f"Unsupported EMBEDDING_PROVIDER: {settings.embedding_provider}")
 
 
 def analyze_run(

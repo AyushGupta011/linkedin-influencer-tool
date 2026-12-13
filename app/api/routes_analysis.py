@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, Request
 
-from app.adapters.llm.base import AllProvidersFailedError
+from app.adapters.llm.base import AllProvidersFailedError, LLMError
 from app.adapters.storage.repository import SqliteLLMCache, SqliteRunRepository
 from app.domain.models import AnalyzedCommenter
 from app.services.pipeline import analyze_run, build_embedding_provider, build_llm_router
@@ -38,6 +38,8 @@ def trigger_analysis(run_id: str, request: Request) -> list[AnalyzedCommenter]:
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except AllProvidersFailedError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except LLMError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 

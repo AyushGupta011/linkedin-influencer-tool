@@ -96,3 +96,13 @@ What works:
 What remains for the author:
 - Supply `.env` API keys, 5 real post URLs, hand-exported commenter CSV, and relevance labels in `data/eval/gold_template.csv`.
 - Fill `TODO(author)` placeholders in `README.md` and capture UI screenshots into `docs/evidence/`.
+
+## Post-Phase 7 Update: Gemini Embeddings Default
+
+To keep Render Free (512 MB RAM) deployments lightweight without installing PyTorch in the base container, I added `GeminiEmbeddingProvider` (`app/adapters/embeddings/gemini_embedding.py`) using `gemini-embedding-001` (`batchEmbedContents`, `taskType=SEMANTIC_SIMILARITY`, `outputDimensionality=768`) and made `EMBEDDING_PROVIDER=gemini` the default in `app/config.py` and `.env.example`.
+
+What changed:
+- Moved `sentence-transformers` and `numpy` to optional `[project.optional-dependencies] local-embeddings` in `pyproject.toml`, and added `requirements.txt` for lightweight Python deployments.
+- `SentenceTransformerEmbeddingProvider` remains available when `EMBEDDING_PROVIDER=sentence_transformer`.
+- Verification: `.venv\Scripts\python.exe -m pytest -v` passed 27/27 tests in 5.06s (including mocked `GeminiEmbeddingProvider` batching, normalization, missing-key, and 429 tests) and `npm run build` in `web/` succeeded.
+- Live `gemini-embedding-001` requests are unverified until `GEMINI_API_KEY` is provided in `.env`.

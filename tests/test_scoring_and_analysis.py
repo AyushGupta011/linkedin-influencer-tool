@@ -5,10 +5,15 @@ from __future__ import annotations
 import json
 
 import httpx
+import pytest
 from fastapi.testclient import TestClient
 
+from app.adapters.embeddings.gemini_embedding import GeminiEmbeddingProvider
+from app.adapters.embeddings.sentence_transformer import SentenceTransformerEmbeddingProvider
+from app.adapters.llm.base import ProviderConfigError, ProviderRateLimitError
 from app.adapters.llm.groq_provider import GroqProvider
 from app.adapters.llm.router import LLMRouter
+from app.config import Settings
 from app.adapters.sources.csv_commenters import (
     CsvCommenterSource,
     deduplicate_commenters_and_build_coverage,
@@ -29,7 +34,7 @@ from app.domain.scoring import (
     compute_keyword_baseline_score,
 )
 from app.main import create_app
-from app.services.pipeline import analyze_run
+from app.services.pipeline import analyze_run, build_embedding_provider
 
 
 class DeterministicFakeEmbeddings:
@@ -219,3 +224,56 @@ def test_api_analyze_endpoint_and_failure_status(tmp_path):
         run_state = client.get(f"/api/runs/{run_id}").json()["run"]
         assert run_state["status"] == RunStatus.FAILED.value
         assert "All LLM providers failed" in run_state["error_message"]
+
+
+def test_gemini_embedding_provider_batches_normalizes_and_handles_errors():
+    batch_sizes: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.headers["x-goog-api-key"] == "gem-key"
+        body = json.loads(request.read().decode("utf-8"))
+        reqs = body["requests"]
+        batch_sizes.append(len(reqs))
+        assert reqs[0]["taskType"] == "SEMANTIC_SIMILARITY"
+        assert reqs[0]["outputDimensionality"] == 768
+        return httpx.Response(
+            200,
+            json={"embeddings": [{"values": [3.0, 4.0]} for _ in reqs]},
+        )
+
+    provider = GeminiEmbeddingProvider(
+        api_key="gem-key",
+        model_name="gemini-embedding-001",
+        output_dimensionality=768,
+        client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+    texts = [f"text {i}" for i in range(55)]
+    vecs = provider.embed_texts(texts)
+    assert batch_sizes == [50, 5]
+    assert len(vecs) == 55
+    assert round(vecs[0][0], 4) == 0.6
+    assert round(vecs[0][1], 4) == 0.8
+
+    missing_key = GeminiEmbeddingProvider(api_key="")
+    with pytest.raises(ProviderConfigError, match="GEMINI_API_KEY"):
+        missing_key.embed_texts(["hello"])
+
+    rate_limited = GeminiEmbeddingProvider(
+        api_key="k",
+        client=httpx.Client(
+            transport=httpx.MockTransport(lambda _r: httpx.Response(429, text="quota"))
+        ),
+    )
+    with pytest.raises(ProviderRateLimitError):
+        rate_limited.embed_texts(["hello"])
+
+
+def test_build_embedding_provider_selection():
+    gem = build_embedding_provider(
+        Settings(embedding_provider="gemini", gemini_api_key="k", gemini_embedding_model="gemini-embedding-001")
+    )
+    assert isinstance(gem, GeminiEmbeddingProvider)
+    assert gem.model_name == "gemini-embedding-001"
+
+    st = build_embedding_provider(Settings(embedding_provider="sentence_transformer"))
+    assert isinstance(st, SentenceTransformerEmbeddingProvider)

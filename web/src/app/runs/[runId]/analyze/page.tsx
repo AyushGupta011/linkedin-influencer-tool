@@ -91,8 +91,8 @@ export default function AnalyzePage() {
                 Run AI Analysis &amp; Ranking
               </h2>
               <p className="text-sm text-slate-600">
-                Computes local <code>all-MiniLM-L6-v2</code> persona embeddings, calls the
-                configured LLM fallback chain with prompt-hash caching, and ranks commenters.
+                Computes persona embeddings (<code>gemini-embedding-001</code> by default), calls
+                the configured LLM fallback chain with prompt-hash caching, and ranks commenters.
               </p>
             </div>
             <button

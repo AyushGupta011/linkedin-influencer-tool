@@ -7,7 +7,7 @@ The codebase separates domain logic from infrastructure adapters. Everything in 
 - `PostSource`: `SearchApiPostSource` (Serper.dev or Tavily) and `ManualUrlPostSource`
 - `CommenterSource`: `CsvCommenterSource` and `TestDatasetCommenterSource`
 - `LLMProvider` and `LLMRouterProtocol`: `GroqProvider`, `GeminiProvider`, and `OllamaProvider` behind `LLMRouter`
-- `EmbeddingProvider`: `SentenceTransformerEmbeddingProvider` running `sentence-transformers/all-MiniLM-L6-v2` (Apache-2.0) on CPU
+- `EmbeddingProvider`: `GeminiEmbeddingProvider` (`gemini-embedding-001` via `batchEmbedContents`, default so Render Free 512 MB deployments avoid loading PyTorch) and optional `SentenceTransformerEmbeddingProvider` (`sentence-transformers/all-MiniLM-L6-v2`, Apache-2.0, enabled via `EMBEDDING_PROVIDER=sentence_transformer`)
 - `RunRepository` and `LLMCache`: `SqliteRunRepository` and `SqliteLLMCache` with versioned schema migrations (`schema_migrations`)
 
 All outbound HTTP helpers call `enforce_non_linkedin_endpoint` to guarantee no request is ever made to `linkedin.com`. Runs enforce strict `REAL` vs `TEST` isolation so synthetic `example.invalid` rows and real LinkedIn URLs can never share a run.
@@ -24,7 +24,7 @@ In production, this manual export step should be replaced with an official Linke
 
 Each commenter's supplied text (headline/role, organisation, location, and comment snippets up to 300 characters) is scored across three signals and combined with weights defined in `config/personas.yaml`:
 
-1. **Embedding similarity (weight 0.35):** Local `sentence-transformers/all-MiniLM-L6-v2` (Apache-2.0) embeds each commenter's supplied profile text and four target EDXSO persona descriptions (`config/personas.yaml`). Weighted cosine similarity is scaled from `[0, 0.70]` to `[0, 100]`.
+1. **Embedding similarity (weight 0.35):** By default, `GeminiEmbeddingProvider` calls `gemini-embedding-001` (`batchEmbedContents` with `taskType=SEMANTIC_SIMILARITY`, `outputDimensionality=768`) to embed each commenter's supplied profile text and four target EDXSO persona descriptions (`config/personas.yaml`) without requiring PyTorch in deployment. Local `sentence-transformers/all-MiniLM-L6-v2` (Apache-2.0) remains available via `EMBEDDING_PROVIDER=sentence_transformer`. Weighted cosine similarity is scaled from `[0, 0.70]` to `[0, 100]`.
 2. **LLM structured classification (weight 0.45):** `LLMRouter` runs an ordered fallback chain (`groq -> gemini -> ollama`). On HTTP 429, 5xx, timeout, or invalid JSON / Pydantic schema failure, it retries once and then falls back to the next provider. Validated responses are cached in SQLite (`llm_cache`) by SHA-256 prompt hash. I selected `llama-3.3-70b-versatile` on Groq (free tier: 30 RPM, 1,000 RPD, strict/best-effort `json_schema` support) and `gemini-2.5-flash` on Google AI Studio (free tier via project-level RPM/TPM/RPD limits, `responseJsonSchema` support), with local Ollama (`llama3.2:3b`) as an optional final fallback. The LLM emits multi-label indicators from the fixed taxonomy, verbatim `evidence_quote` strings, `llm_relevance_score` (0-100), a 2-3 sentence explanation, `confidence` (0-1), and `data_sufficiency` (`sufficient`, `thin`, `insufficient`).
 3. **Engagement context (weight 0.20):** Combines cross-post breadth across the 5 confirmed posts (up to 40 points), substantive vs trivial comment count (`len >= 35` and `>= 6` words excluding generic phrases like `CFBR` or `Great post!`, plus LLM judgment, up to 35 points), and school-sector expertise shown in the comment (25 points).
 
