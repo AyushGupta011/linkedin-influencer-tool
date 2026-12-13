@@ -1,0 +1,6 @@
+url,author,post_date,snippet,expected_comment_count
+https://example.invalid/posts/test-post-01,Test Author 01,2026-12-01,Why selling into K12 school networks requires working with principals and trustees before budget lock.,10
+https://example.invalid/posts/test-post-02,Test Author 02,2026-12-02,Lessons from 400+ CBSE and ICSE school demos on K12 B2B sales cycles.,9
+https://example.invalid/posts/test-post-03,Test Author 03,2026-12-04,How school consultants and former principals evaluate new campus technology partners.,7
+https://example.invalid/posts/test-post-04,Test Author 04,2026-12-06,Building trust across multi-school trusts and franchise education networks.,6
+https://example.invalid/posts/test-post-05,Test Author 05,2026-12-08,Common mistakes edtech founders make in K12 institutional sales.,6

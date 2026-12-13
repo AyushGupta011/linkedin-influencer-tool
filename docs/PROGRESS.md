@@ -70,3 +70,16 @@ What works:
 What does not work / is not built yet:
 - The labelled test dataset (`data/test/`), `data/eval/gold_template.csv`, and evaluation tests are not added yet (Phase 6).
 - Documentation files (`README.md`, `TECHNICAL_NOTE.md`, `PRIVACY.md`, `EVALUATION.md`, `DEMO_SCRIPT.md`, `NEEDS_FROM_AUTHOR.md`, and `docs/evidence/`) remain to be written (Phase 7).
+
+## Phase 6: Test Dataset, Export, Purge, Evaluation
+
+I created the labelled synthetic test dataset in `data/test/` (`posts.csv` with 5 posts on `example.invalid` and `comments.csv` with 30 unique synthetic profiles `Test Person 01` through `Test Person 30` across 35 rows, intentionally including coverage gaps and thin profiles), created `data/eval/gold_template.csv`, and added `tests/test_export_eval_purge.py`.
+
+What works:
+- `POST /api/runs/{run_id}/load-test-dataset` loads the 5 synthetic posts and 30 unique synthetic commenters into a `TEST` run, enforces `data_label=TEST` and `access_method=test_data`, and flags coverage gaps where imported counts are below expected counts.
+- `python -m app.cli evaluate` computes `Precision@10` and `nDCG@10` for the full pipeline versus the keyword baseline when labels are present, and writes an explicit "not run yet" status to `docs/EVALUATION.md` when `gold_template.csv` has no user-supplied labels.
+- Verification: `.venv\Scripts\python.exe -m pytest -v` passed 25/25 tests in 4.44s. Running `.venv\Scripts\python.exe -m app.cli evaluate` updated `docs/EVALUATION.md` without inventing numbers.
+
+What does not work / is not built yet:
+- `data/eval/gold_template.csv` has not been labelled by the author yet, so real evaluation metrics are not available.
+- Remaining documentation (`README.md`, `docs/TECHNICAL_NOTE.md`, `docs/PRIVACY.md`, `docs/DEMO_SCRIPT.md`, `docs/NEEDS_FROM_AUTHOR.md`) and `docs/evidence/` outputs are scheduled for Phase 7.
