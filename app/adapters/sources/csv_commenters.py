@@ -44,6 +44,40 @@ def generate_comments_csv_template() -> str:
     return buf.getvalue()
 
 
+def generate_run_comments_csv_template(confirmed_posts: list[PostRecord]) -> str:
+    """Return a CSV template pre-populated with one starter row per confirmed post URL."""
+    buf = io.StringIO()
+    writer = csv.writer(buf, lineterminator="\n")
+    writer.writerow(REQUIRED_COMMENT_COLUMNS)
+    for post in confirmed_posts:
+        writer.writerow([post.url, "", "", "", "", "", ""])
+    return buf.getvalue()
+
+
+def normalize_pasted_table_to_csv(raw_text: str) -> str:
+    """Convert pasted Excel/Sheets TSV or CSV (with or without header) into canonical 7-column CSV."""
+    lines = [line for line in raw_text.lstrip("\ufeff").splitlines() if line.strip()]
+    if not lines:
+        raise ValueError("Pasted text is empty.")
+
+    delimiter = "\t" if "\t" in lines[0] else ","
+    parsed_rows = list(csv.reader(lines, delimiter=delimiter))
+    if not parsed_rows:
+        raise ValueError("No rows found in pasted text.")
+
+    first_col = parsed_rows[0][0].strip().lower() if parsed_rows[0] else ""
+    has_header = first_col == "post_url"
+
+    buf = io.StringIO()
+    writer = csv.writer(buf, lineterminator="\n")
+    if not has_header:
+        writer.writerow(REQUIRED_COMMENT_COLUMNS)
+    for row in parsed_rows:
+        padded = list(row[:7]) + [""] * max(0, 7 - len(row))
+        writer.writerow(padded)
+    return buf.getvalue()
+
+
 class CsvCommenterSource:
     """Reads and validates commenter rows from a CSV file or text stream."""
 

@@ -140,3 +140,40 @@ def test_api_upload_comments_csv_and_template(tmp_path):
         assert body["coverage"]["unique_commenters"] == 1
         assert body["commenters"][0]["posts"][0]["post_url"] == "https://example.invalid/posts/test-post-1"
         assert body["coverage"]["per_post"][0]["has_gap"] is True
+
+        # Pre-filled template for this run has all 5 confirmed post URLs
+        prefill_resp = client.get(f"/api/runs/{run_id}/commenters/template.csv")
+        assert prefill_resp.status_code == 200
+        prefill_lines = prefill_resp.text.strip().splitlines()
+        assert len(prefill_lines) == 6
+        assert "https://example.invalid/posts/test-post-5" in prefill_lines[5]
+
+        # Paste TSV without header from Excel/Sheets
+        tsv_text = (
+            "https://example.invalid/posts/test-post-1\tTest Person 02\thttps://example.invalid/in/test-person-02\tPrincipal\tOak School\tPune\tGreat insights!\n"
+            "https://example.invalid/posts/test-post-2\tTest Person 03\thttps://example.invalid/in/test-person-03\t\t\t\tNice!\n"
+        )
+        paste_resp = client.post(
+            f"/api/runs/{run_id}/commenters/paste",
+            json={"raw_text": tsv_text},
+        )
+        assert paste_resp.status_code == 200
+        assert paste_resp.json()["coverage"]["unique_commenters"] == 2
+
+        # Inline structured rows
+        inline_resp = client.post(
+            f"/api/runs/{run_id}/commenters/paste",
+            json={
+                "rows": [
+                    {
+                        "post_url": "https://example.invalid/posts/test-post-3",
+                        "name": "Test Person 04",
+                        "profile_url": "https://example.invalid/in/test-person-04",
+                        "headline": "Trustee",
+                        "comment_text": "Relevant comment",
+                    }
+                ]
+            },
+        )
+        assert inline_resp.status_code == 200
+        assert inline_resp.json()["coverage"]["unique_commenters"] == 1

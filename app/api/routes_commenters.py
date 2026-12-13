@@ -1,15 +1,21 @@
-"""Commenter CSV template, upload, validation, and coverage endpoints."""
+"""Commenter CSV template, upload, inline paste/entry, validation, and coverage endpoints."""
 
 from __future__ import annotations
 
+import csv
+import io
+
 from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 from fastapi.responses import Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.adapters.sources.csv_commenters import (
+    REQUIRED_COMMENT_COLUMNS,
     CsvCommenterSource,
     deduplicate_commenters_and_build_coverage,
     generate_comments_csv_template,
+    generate_run_comments_csv_template,
+    normalize_pasted_table_to_csv,
 )
 from app.adapters.storage.repository import SqliteRunRepository
 from app.domain.models import (
@@ -17,6 +23,8 @@ from app.domain.models import (
     CommenterRecord,
     CoverageReport,
     DataLabel,
+    PostRecord,
+    RunRecord,
     RunStatus,
 )
 
@@ -28,6 +36,57 @@ class CommenterImportResponse(BaseModel):
     coverage: CoverageReport
 
 
+class InlineCommenterRow(BaseModel):
+    post_url: str
+    name: str
+    profile_url: str
+    headline: str | None = None
+    organisation: str | None = None
+    location: str | None = None
+    comment_text: str = ""
+
+
+class PasteOrInlineCommentersRequest(BaseModel):
+    raw_text: str | None = None
+    rows: list[InlineCommenterRow] | None = Field(default=None)
+
+
+def _import_csv_text_for_run(
+    *,
+    repo: SqliteRunRepository,
+    run: RunRecord,
+    confirmed_posts: list[PostRecord],
+    csv_text: str,
+) -> CommenterImportResponse:
+    access_method = (
+        AccessMethod.TEST_DATA if run.data_label == DataLabel.TEST else AccessMethod.MANUAL_CSV
+    )
+    source = CsvCommenterSource(
+        csv_text=csv_text,
+        confirmed_post_urls={p.url for p in confirmed_posts},
+        data_label=run.data_label,
+        access_method=access_method,
+    )
+    try:
+        valid_rows, raw_rejected = source.load_rows()
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    commenters, coverage = deduplicate_commenters_and_build_coverage(
+        run_id=run.id,
+        confirmed_posts=confirmed_posts,
+        valid_rows=valid_rows,
+        raw_rejected=raw_rejected,
+    )
+    saved = repo.save_commenters(run.id, commenters)
+    repo.update_run_status(
+        run.id,
+        RunStatus.COMMENTERS_IMPORTED,
+        meta_update={"coverage_report": coverage.model_dump(mode="json")},
+    )
+    return CommenterImportResponse(commenters=saved, coverage=coverage)
+
+
 @router.get("/api/templates/comments.csv")
 def download_comments_template() -> Response:
     csv_data = generate_comments_csv_template()
@@ -35,6 +94,27 @@ def download_comments_template() -> Response:
         content=csv_data,
         media_type="text/csv",
         headers={"Content-Disposition": 'attachment; filename="comments_template.csv"'},
+    )
+
+
+@router.get("/api/runs/{run_id}/commenters/template.csv")
+def download_run_comments_template(run_id: str, request: Request) -> Response:
+    repo = SqliteRunRepository(request.app.state.session_factory)
+    if repo.get_run(run_id) is None:
+        raise HTTPException(status_code=404, detail=f"Run {run_id} not found")
+    confirmed_posts = repo.get_posts(run_id, confirmed_only=True)
+    if len(confirmed_posts) != 5:
+        raise HTTPException(
+            status_code=400,
+            detail="Confirm exactly 5 posts before downloading the pre-filled template.",
+        )
+    csv_data = generate_run_comments_csv_template(confirmed_posts)
+    return Response(
+        content=csv_data,
+        media_type="text/csv",
+        headers={
+            "Content-Disposition": f'attachment; filename="run_{run_id}_comments_template.csv"'
+        },
     )
 
 
@@ -83,30 +163,54 @@ async def upload_commenters_csv(
     except UnicodeDecodeError as exc:
         raise HTTPException(status_code=400, detail="CSV file must be UTF-8 encoded.") from exc
 
-    access_method = (
-        AccessMethod.TEST_DATA if run.data_label == DataLabel.TEST else AccessMethod.MANUAL_CSV
+    return _import_csv_text_for_run(
+        repo=repo, run=run, confirmed_posts=confirmed_posts, csv_text=csv_text
     )
-    source = CsvCommenterSource(
-        csv_text=csv_text,
-        confirmed_post_urls={p.url for p in confirmed_posts},
-        data_label=run.data_label,
-        access_method=access_method,
-    )
-    try:
-        valid_rows, raw_rejected = source.load_rows()
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    commenters, coverage = deduplicate_commenters_and_build_coverage(
-        run_id=run_id,
-        confirmed_posts=confirmed_posts,
-        valid_rows=valid_rows,
-        raw_rejected=raw_rejected,
+
+@router.post("/api/runs/{run_id}/commenters/paste", response_model=CommenterImportResponse)
+def paste_or_inline_commenters(
+    run_id: str,
+    payload: PasteOrInlineCommentersRequest,
+    request: Request,
+) -> CommenterImportResponse:
+    repo = SqliteRunRepository(request.app.state.session_factory)
+    run = repo.get_run(run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail=f"Run {run_id} not found")
+
+    confirmed_posts = repo.get_posts(run_id, confirmed_only=True)
+    if len(confirmed_posts) != 5:
+        raise HTTPException(
+            status_code=400,
+            detail="You must confirm exactly 5 posts before importing commenters.",
+        )
+
+    if payload.rows:
+        buf = io.StringIO()
+        writer = csv.writer(buf, lineterminator="\n")
+        writer.writerow(REQUIRED_COMMENT_COLUMNS)
+        for r in payload.rows:
+            writer.writerow(
+                [
+                    r.post_url,
+                    r.name,
+                    r.profile_url,
+                    r.headline or "",
+                    r.organisation or "",
+                    r.location or "",
+                    r.comment_text,
+                ]
+            )
+        csv_text = buf.getvalue()
+    elif payload.raw_text is not None:
+        try:
+            csv_text = normalize_pasted_table_to_csv(payload.raw_text)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+    else:
+        raise HTTPException(status_code=400, detail="Provide either raw_text or rows.")
+
+    return _import_csv_text_for_run(
+        repo=repo, run=run, confirmed_posts=confirmed_posts, csv_text=csv_text
     )
-    saved = repo.save_commenters(run_id, commenters)
-    repo.update_run_status(
-        run_id,
-        RunStatus.COMMENTERS_IMPORTED,
-        meta_update={"coverage_report": coverage.model_dump(mode="json")},
-    )
-    return CommenterImportResponse(commenters=saved, coverage=coverage)

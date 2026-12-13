@@ -10,18 +10,49 @@ import {
   apiFetch,
   CommenterImportResponse,
   CoverageReport,
+  PostRecord,
   RunDetailResponse,
   RunRecord,
 } from "@/lib/api";
 
+type InputMode = "upload" | "paste" | "inline";
+
+interface InlineRowDraft {
+  post_url: string;
+  name: string;
+  profile_url: string;
+  headline: string;
+  organisation: string;
+  location: string;
+  comment_text: string;
+}
+
 export default function CommentersPage() {
   const { runId } = useParams<{ runId: string }>();
   const [run, setRun] = useState<RunRecord | null>(null);
+  const [confirmedPosts, setConfirmedPosts] = useState<PostRecord[]>([]);
   const [coverage, setCoverage] = useState<CoverageReport | null>(null);
+
+  const [mode, setMode] = useState<InputMode>("upload");
   const [file, setFile] = useState<File | null>(null);
+  const [pastedText, setPastedText] = useState("");
+  const [inlineRows, setInlineRows] = useState<InlineRowDraft[]>([]);
+
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  function emptyDraft(defaultPostUrl = ""): InlineRowDraft {
+    return {
+      post_url: defaultPostUrl,
+      name: "",
+      profile_url: "",
+      headline: "",
+      organisation: "",
+      location: "",
+      comment_text: "",
+    };
+  }
 
   async function loadData() {
     setError(null);
@@ -31,7 +62,12 @@ export default function CommentersPage() {
         apiFetch<CommenterImportResponse>(`/api/runs/${runId}/commenters`),
       ]);
       setRun(detail.run);
+      const confirmed = detail.posts.filter((p) => p.confirmed);
+      setConfirmedPosts(confirmed);
       setCoverage(comm.coverage);
+      setInlineRows((prev) =>
+        prev.length > 0 ? prev : [emptyDraft(confirmed[0]?.url || "")]
+      );
     } catch (err) {
       setError(err instanceof ApiError ? err.detail : "Failed to load commenter data.");
     }
@@ -74,6 +110,77 @@ export default function CommentersPage() {
     }
   }
 
+  async function handlePasteSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!pastedText.trim()) {
+      setError("Paste spreadsheet or CSV rows first.");
+      return;
+    }
+    setError(null);
+    setNotice(null);
+    setBusy(true);
+    try {
+      const data = await apiFetch<CommenterImportResponse>(
+        `/api/runs/${runId}/commenters/paste`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ raw_text: pastedText }),
+        }
+      );
+      setCoverage(data.coverage);
+      setNotice(
+        `Imported ${data.coverage.accepted_rows} pasted rows into ${data.coverage.unique_commenters} unique commenters.`
+      );
+      await loadData();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.detail : "Pasted import failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleInlineSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    const nonEmpty = inlineRows.filter((r) => r.name.trim() || r.profile_url.trim());
+    if (nonEmpty.length === 0) {
+      setError("Enter at least one commenter row.");
+      return;
+    }
+    setError(null);
+    setNotice(null);
+    setBusy(true);
+    try {
+      const data = await apiFetch<CommenterImportResponse>(
+        `/api/runs/${runId}/commenters/paste`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            rows: nonEmpty.map((r) => ({
+              post_url: r.post_url,
+              name: r.name,
+              profile_url: r.profile_url,
+              headline: r.headline || null,
+              organisation: r.organisation || null,
+              location: r.location || null,
+              comment_text: r.comment_text,
+            })),
+          }),
+        }
+      );
+      setCoverage(data.coverage);
+      setNotice(
+        `Imported ${data.coverage.accepted_rows} inline rows into ${data.coverage.unique_commenters} unique commenters.`
+      );
+      await loadData();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.detail : "Inline import failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleReloadTestDataset() {
     setError(null);
     setNotice(null);
@@ -87,6 +194,12 @@ export default function CommentersPage() {
     } finally {
       setBusy(false);
     }
+  }
+
+  function updateInlineRow(idx: number, field: keyof InlineRowDraft, value: string) {
+    setInlineRows((prev) =>
+      prev.map((row, i) => (i === idx ? { ...row, [field]: value } : row))
+    );
   }
 
   return (
@@ -107,53 +220,241 @@ export default function CommentersPage() {
         )}
 
         <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
-              <h2 className="text-lg font-semibold text-slate-900">Import Commenters CSV</h2>
+              <h2 className="text-lg font-semibold text-slate-900">Import Commenters</h2>
               <p className="text-sm text-slate-600">
-                Export commenters manually and upload them using the 7-column template. Rows are
-                validated, deduplicated by canonical profile URL, and linked back to each post.
+                Because LinkedIn cannot be scraped from code, download a template pre-filled with
+                your 5 confirmed posts, upload a CSV, paste rows from Excel/Sheets, or add rows
+                inline.
               </p>
             </div>
-            <a
-              href={`${API_BASE}/api/templates/comments.csv`}
-              className="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-            >
-              Download CSV Template
-            </a>
+            <div className="flex flex-wrap gap-2">
+              {confirmedPosts.length === 5 && (
+                <a
+                  href={`${API_BASE}/api/runs/${runId}/commenters/template.csv`}
+                  className="rounded-md border border-indigo-300 bg-indigo-50 px-3 py-2 text-sm font-medium text-indigo-800 hover:bg-indigo-100"
+                >
+                  Download Pre-filled Template (5 Posts)
+                </a>
+              )}
+              <a
+                href={`${API_BASE}/api/templates/comments.csv`}
+                className="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+              >
+                Blank CSV Template
+              </a>
+            </div>
           </div>
 
-          <form onSubmit={handleUpload} className="mt-4 flex flex-wrap items-center gap-3">
-            <input
-              type="file"
-              accept=".csv,text/csv"
-              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-              className="text-sm text-slate-700"
-            />
+          <div className="mt-5 flex flex-wrap items-center gap-2 border-b border-slate-200 pb-3">
             <button
-              type="submit"
-              disabled={busy}
-              className="rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+              type="button"
+              onClick={() => setMode("upload")}
+              className={`rounded-md px-3 py-1.5 text-sm font-medium ${
+                mode === "upload"
+                  ? "bg-indigo-600 text-white"
+                  : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+              }`}
             >
-              {busy ? "Uploading..." : "Upload & Validate CSV"}
+              Upload CSV File
             </button>
-            {run?.data_label === "TEST" && (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={handleReloadTestDataset}
-                className="rounded-md border border-amber-400 bg-amber-50 px-4 py-2 text-sm font-medium text-amber-900 hover:bg-amber-100"
-              >
-                Reload Test Comments
-              </button>
-            )}
-            <Link
-              href={`/runs/${runId}/analyze`}
-              className="ml-auto rounded-md bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700"
+            <button
+              type="button"
+              onClick={() => setMode("paste")}
+              className={`rounded-md px-3 py-1.5 text-sm font-medium ${
+                mode === "paste"
+                  ? "bg-indigo-600 text-white"
+                  : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+              }`}
             >
-              Proceed to Analysis
-            </Link>
-          </form>
+              Paste from Excel / Sheets
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode("inline")}
+              className={`rounded-md px-3 py-1.5 text-sm font-medium ${
+                mode === "inline"
+                  ? "bg-indigo-600 text-white"
+                  : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+              }`}
+            >
+              Add Rows Inline
+            </button>
+
+            <div className="ml-auto flex flex-wrap items-center gap-2">
+              {run?.data_label === "TEST" && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={handleReloadTestDataset}
+                  className="rounded-md border border-amber-400 bg-amber-50 px-3 py-1.5 text-sm font-medium text-amber-900 hover:bg-amber-100"
+                >
+                  Reload Test Comments
+                </button>
+              )}
+              <Link
+                href={`/runs/${runId}/analyze`}
+                className="rounded-md bg-emerald-600 px-4 py-1.5 text-sm font-medium text-white hover:bg-emerald-700"
+              >
+                Proceed to Analysis
+              </Link>
+            </div>
+          </div>
+
+          {mode === "upload" && (
+            <form onSubmit={handleUpload} className="mt-4 flex flex-wrap items-center gap-3">
+              <input
+                type="file"
+                accept=".csv,text/csv"
+                onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+                className="text-sm text-slate-700"
+              />
+              <button
+                type="submit"
+                disabled={busy}
+                className="rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+              >
+                {busy ? "Uploading..." : "Upload & Validate CSV"}
+              </button>
+            </form>
+          )}
+
+          {mode === "paste" && (
+            <form onSubmit={handlePasteSubmit} className="mt-4 space-y-3">
+              <p className="text-xs text-slate-600">
+                Paste tab-separated rows copied from Excel/Google Sheets or comma-separated CSV
+                with columns:{" "}
+                <code>post_url, name, profile_url, headline, organisation, location, comment_text</code>{" "}
+                (header row is optional).
+              </p>
+              <textarea
+                rows={6}
+                value={pastedText}
+                onChange={(e) => setPastedText(e.target.value)}
+                placeholder={
+                  confirmedPosts[0]
+                    ? `${confirmedPosts[0].url}\tJane Doe\thttps://www.linkedin.com/in/jane-doe\tK-12 Consultant\tEdBridge\tDelhi\tGreat point on school buying cycles.`
+                    : "post_url\tname\tprofile_url\theadline\torganisation\tlocation\tcomment_text"
+                }
+                className="w-full rounded-md border border-slate-300 p-3 font-mono text-xs focus:border-indigo-500 focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={busy}
+                className="rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+              >
+                {busy ? "Importing..." : "Validate & Import Pasted Rows"}
+              </button>
+            </form>
+          )}
+
+          {mode === "inline" && (
+            <form onSubmit={handleInlineSubmit} className="mt-4 space-y-3">
+              <div className="space-y-3">
+                {inlineRows.map((row, idx) => (
+                  <div
+                    key={idx}
+                    className="grid gap-2 rounded-lg border border-slate-200 bg-slate-50/70 p-3 sm:grid-cols-2 lg:grid-cols-4"
+                  >
+                    <select
+                      value={row.post_url}
+                      onChange={(e) => updateInlineRow(idx, "post_url", e.target.value)}
+                      className="rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs lg:col-span-2"
+                    >
+                      {confirmedPosts.map((p, pIdx) => (
+                        <option key={p.url} value={p.url}>
+                          Post {pIdx + 1}: {p.author || p.url}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="text"
+                      required
+                      value={row.name}
+                      onChange={(e) => updateInlineRow(idx, "name", e.target.value)}
+                      placeholder="Full Name *"
+                      className="rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                    />
+                    <input
+                      type="url"
+                      required
+                      value={row.profile_url}
+                      onChange={(e) => updateInlineRow(idx, "profile_url", e.target.value)}
+                      placeholder={
+                        run?.data_label === "TEST"
+                          ? "https://example.invalid/in/test-person-01"
+                          : "https://www.linkedin.com/in/username"
+                      }
+                      className="rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                    />
+                    <input
+                      type="text"
+                      value={row.headline}
+                      onChange={(e) => updateInlineRow(idx, "headline", e.target.value)}
+                      placeholder="Headline / Role (optional)"
+                      className="rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                    />
+                    <input
+                      type="text"
+                      value={row.organisation}
+                      onChange={(e) => updateInlineRow(idx, "organisation", e.target.value)}
+                      placeholder="Organisation (optional)"
+                      className="rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                    />
+                    <input
+                      type="text"
+                      value={row.location}
+                      onChange={(e) => updateInlineRow(idx, "location", e.target.value)}
+                      placeholder="Location (optional)"
+                      className="rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                    />
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        value={row.comment_text}
+                        onChange={(e) => updateInlineRow(idx, "comment_text", e.target.value)}
+                        placeholder="Comment snippet (max 300 chars)"
+                        className="flex-1 rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                      />
+                      {inlineRows.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setInlineRows((prev) => prev.filter((_, i) => i !== idx))
+                          }
+                          className="rounded border border-red-200 px-2 py-1 text-xs text-red-700 hover:bg-red-50"
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="flex flex-wrap gap-3">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setInlineRows((prev) => [
+                      ...prev,
+                      emptyDraft(confirmedPosts[0]?.url || ""),
+                    ])
+                  }
+                  className="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  + Add Another Row
+                </button>
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+                >
+                  {busy ? "Saving..." : "Validate & Import Inline Rows"}
+                </button>
+              </div>
+            </form>
+          )}
         </section>
 
         {coverage && (
