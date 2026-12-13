@@ -26,6 +26,7 @@ web/node_modules/
 web/.next/
 web/out/
 web/.env*.local
+*.tsbuildinfo
 npm-debug.log*
 pnpm-debug.log*
 
