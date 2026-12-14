@@ -208,14 +208,19 @@ class SearchApiPostSource:
     def _search_tavily(self, query: str, limit: int) -> list[dict]:
         if not self.tavily_api_key:
             raise SearchApiError("TAVILY_API_KEY is not configured.", status_code=401)
+        # Tavily rejects raw Google 'site:' operators with HTTP 400; use include_domains instead.
+        clean_query = re.sub(r"\bsite:\S+\s*", "", query, flags=re.IGNORECASE).strip()
+        if not clean_query:
+            clean_query = "linkedin posts"
         data = self._post_json(
             self.TAVILY_URL,
             headers={"Content-Type": "application/json"},
             payload={
                 "api_key": self.tavily_api_key,
-                "query": query,
+                "query": clean_query,
                 "search_depth": "basic",
                 "max_results": min(max(limit, 5), 20),
+                "include_domains": ["linkedin.com"],
             },
         )
         results = data.get("results") or []

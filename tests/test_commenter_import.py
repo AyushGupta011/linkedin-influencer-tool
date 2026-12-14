@@ -336,6 +336,44 @@ def test_search_api_profile_enricher_and_endpoint(tmp_path):
         assert two["organisation"] is None
         assert two["location"] is None
 
+    # Tavily enrichment must NOT send 'site:' in query; uses include_domains=['linkedin.com']
+    def tavily_handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.read().decode("utf-8"))
+        assert "site:" not in body["query"]
+        assert body["include_domains"] == ["linkedin.com"]
+        return httpx.Response(
+            200,
+            json={
+                "results": [
+                    {
+                        "url": "https://www.linkedin.com/in/synth-one",
+                        "title": "Synthetic One - K12 Advisor - EduTrust | LinkedIn",
+                        "content": "Delhi, India · Experience: EduTrust",
+                    }
+                ]
+            },
+        )
+
+    tavily_enricher = SearchApiProfileEnricher(
+        provider="tavily",
+        tavily_api_key="tvly-test",
+        client=httpx.Client(transport=httpx.MockTransport(tavily_handler)),
+    )
+    tav_found = tavily_enricher.lookup_commenter(
+        CommenterRecord(
+            id=1,
+            run_id="r",
+            name="Synthetic One",
+            profile_url="https://www.linkedin.com/in/synth-one",
+            canonical_profile_url="https://www.linkedin.com/in/synth-one",
+            access_method=AccessMethod.MANUAL_CSV,
+            data_label=DataLabel.REAL,
+        )
+    )
+    assert tav_found is not None
+    assert tav_found.organisation == "EduTrust"
+    assert tav_found.location == "Delhi, India"
+
     # Rate-limit error test
     rl_enricher = SearchApiProfileEnricher(
         provider="serper",

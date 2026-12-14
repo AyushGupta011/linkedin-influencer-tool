@@ -67,7 +67,12 @@ def test_serper_search_parses_posts_and_leaves_missing_fields_null():
 
 
 def test_tavily_search_adapter():
-    def handler(_request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx.Request) -> httpx.Response:
+        import json as _json
+
+        payload = _json.loads(request.read().decode("utf-8"))
+        assert "site:" not in payload["query"]
+        assert payload["include_domains"] == ["linkedin.com"]
         return httpx.Response(
             200,
             json={

@@ -128,8 +128,19 @@ class SearchApiProfileEnricher:
                 status_code=resp.status_code,
             )
         if resp.status_code >= 400:
+            detail = ""
+            try:
+                err_body = resp.json()
+                detail = str(
+                    err_body.get("detail", {}).get("error")
+                    if isinstance(err_body.get("detail"), dict)
+                    else err_body.get("detail") or err_body.get("message") or ""
+                )
+            except ValueError:
+                pass
+            suffix = f": {detail[:180]}" if detail else ""
             raise SearchApiError(
-                f"{self.provider} returned HTTP {resp.status_code}",
+                f"{self.provider} returned HTTP {resp.status_code}{suffix}",
                 status_code=resp.status_code,
             )
         try:
@@ -137,14 +148,14 @@ class SearchApiProfileEnricher:
         except ValueError as exc:
             raise SearchApiError(f"{self.provider} returned invalid JSON") from exc
 
-    def _query_serp(self, query: str) -> list[dict]:
+    def _query_serp(self, *, slug: str, name: str) -> list[dict]:
         if self.provider == "serper":
             if not self.serper_api_key:
                 raise SearchApiError("SERPER_API_KEY is not configured.", status_code=401)
             data = self._post_json(
                 self.SERPER_URL,
                 headers={"X-API-KEY": self.serper_api_key, "Content-Type": "application/json"},
-                payload={"q": query, "num": 5},
+                payload={"q": f"site:linkedin.com/in/{slug}", "num": 5},
             )
             return [
                 {
@@ -158,14 +169,17 @@ class SearchApiProfileEnricher:
         if self.provider == "tavily":
             if not self.tavily_api_key:
                 raise SearchApiError("TAVILY_API_KEY is not configured.", status_code=401)
+            clean_name = " ".join(name.strip().split())
+            tavily_query = f"{clean_name} {slug} linkedin".strip()
             data = self._post_json(
                 self.TAVILY_URL,
                 headers={"Content-Type": "application/json"},
                 payload={
                     "api_key": self.tavily_api_key,
-                    "query": query,
+                    "query": tavily_query,
                     "search_depth": "basic",
                     "max_results": 5,
+                    "include_domains": ["linkedin.com"],
                 },
             )
             return [
@@ -183,8 +197,7 @@ class SearchApiProfileEnricher:
         if commenter.data_label == DataLabel.TEST:
             raise ValueError("Search API profile enrichment is forbidden for TEST data.")
         slug = self._extract_slug(commenter.canonical_profile_url)
-        query = f"site:linkedin.com/in/{slug}"
-        items = self._query_serp(query)
+        items = self._query_serp(slug=slug, name=commenter.name)
 
         for item in items:
             raw_url = str(item.get("url") or "").strip()
