@@ -329,6 +329,28 @@ class SqliteRunRepository:
                 )
             return results
 
+    def update_commenter_fields(
+        self,
+        run_id: str,
+        updates: list[tuple[int, str | None, str | None, str | None]],
+    ) -> list[CommenterRecord]:
+        """Update non-null enriched profile fields on existing commenters without dropping post links."""
+        if not updates:
+            return self.get_commenters(run_id)
+        with self._session_factory() as session:
+            run = session.get(RunORM, run_id)
+            if run is None:
+                raise KeyError(f"Run {run_id} not found")
+            for commenter_id, role, org, loc in updates:
+                row = session.get(CommenterORM, commenter_id)
+                if row is not None and row.run_id == run_id:
+                    row.current_role = role
+                    row.organisation = org
+                    row.location = loc
+            run.updated_at = datetime.now(timezone.utc)
+            session.commit()
+        return self.get_commenters(run_id)
+
     def save_analyses(self, run_id: str, analyses: list[AnalyzedCommenter]) -> None:
         with self._session_factory() as session:
             run = session.get(RunORM, run_id)

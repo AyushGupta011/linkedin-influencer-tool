@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import json
+
+import httpx
+import pytest
 from fastapi.testclient import TestClient
 
 from app.adapters.sources.csv_commenters import (
@@ -9,9 +13,11 @@ from app.adapters.sources.csv_commenters import (
     deduplicate_commenters_and_build_coverage,
     generate_comments_csv_template,
 )
+from app.adapters.sources.search_api_posts import SearchApiError
+from app.adapters.sources.search_api_profile_enricher import SearchApiProfileEnricher
 from app.adapters.storage.db import make_engine, make_session_factory
 from app.adapters.storage.migrations import run_migrations
-from app.domain.models import AccessMethod, DataLabel, PostRecord
+from app.domain.models import AccessMethod, CommenterRecord, DataLabel, PostRecord
 from app.main import create_app
 
 
@@ -243,3 +249,111 @@ def test_parse_copied_linkedin_comments_and_append_merge(tmp_path):
         user_one = next(c for c in body["commenters"] if c["name"] == "Synthetic User One")
         assert user_one["current_role"] == "K-12 School Consultant | Curriculum Advisor"
         assert len(user_one["posts"]) == 2
+
+
+def test_search_api_profile_enricher_and_endpoint(tmp_path):
+    app = create_app()
+    engine = make_engine(f"sqlite:///{(tmp_path / 'api_enrich.db').as_posix()}")
+    run_migrations(engine)
+    app.state.engine = engine
+    app.state.session_factory = make_session_factory(engine)
+
+    def serper_handler(request: httpx.Request) -> httpx.Response:
+        q = json.loads(request.read().decode("utf-8"))["q"]
+        if "synth-one" in q:
+            return httpx.Response(
+                200,
+                json={
+                    "organic": [
+                        {
+                            "link": "https://www.linkedin.com/in/synth-one",
+                            "title": "Synthetic One - K12 Principal Advisor - Vidya Trust | LinkedIn",
+                            "snippet": "Bengaluru, Karnataka, India · Experience: Vidya Trust · Education: Delhi University",
+                        }
+                    ]
+                },
+            )
+        if "synth-two" in q:
+            return httpx.Response(
+                200,
+                json={
+                    "organic": [
+                        {
+                            # Wrong profile slug should be ignored
+                            "link": "https://www.linkedin.com/in/unrelated-person",
+                            "title": "Unrelated - CEO - OtherOrg | LinkedIn",
+                            "snippet": "Mumbai, India · Experience: OtherOrg",
+                        }
+                    ]
+                },
+            )
+        return httpx.Response(200, json={"organic": []})
+
+    app.state.profile_enricher_override = SearchApiProfileEnricher(
+        provider="serper",
+        serper_api_key="test-key",
+        client=httpx.Client(transport=httpx.MockTransport(serper_handler)),
+    )
+
+    with TestClient(app) as client:
+        # TEST run must reject enrichment
+        test_run_id = client.post(
+            "/api/runs", json={"phrase": "K12 B2B Sales", "data_label": "TEST"}
+        ).json()["id"]
+        assert client.post(f"/api/runs/{test_run_id}/commenters/enrich").status_code == 400
+
+        # REAL run enriches missing fields without overwriting supplied headline
+        run_id = client.post(
+            "/api/runs", json={"phrase": "K12 B2B Sales", "data_label": "REAL"}
+        ).json()["id"]
+        posts = [{"url": f"https://www.linkedin.com/posts/synth-post-{i}"} for i in range(1, 6)]
+        client.post(f"/api/runs/{run_id}/posts/confirm", json={"posts": posts})
+
+        csv_payload = (
+            "post_url,name,profile_url,headline,organisation,location,comment_text\n"
+            "https://www.linkedin.com/posts/synth-post-1,Synthetic One,https://www.linkedin.com/in/synth-one,Supplied Consultant Headline,,,Great post!\n"
+            "https://www.linkedin.com/posts/synth-post-1,Synthetic Two,https://www.linkedin.com/in/synth-two,,,,Interesting!\n"
+            "https://www.linkedin.com/posts/synth-post-1,Synthetic Complete,https://www.linkedin.com/in/synth-complete,Director,EdOrg,Pune,Agreed!\n"
+        )
+        client.post(
+            f"/api/runs/{run_id}/commenters/upload",
+            files={"file": ("c.csv", csv_payload.encode("utf-8"), "text/csv")},
+        )
+
+        resp = client.post(f"/api/runs/{run_id}/commenters/enrich")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["queried_count"] == 2
+        assert body["enriched_count"] == 1
+        assert body["skipped_count"] == 1
+
+        one = next(c for c in body["commenters"] if c["name"] == "Synthetic One")
+        assert one["current_role"] == "Supplied Consultant Headline"  # preserved
+        assert one["organisation"] == "Vidya Trust"
+        assert one["location"] == "Bengaluru, Karnataka, India"
+
+        two = next(c for c in body["commenters"] if c["name"] == "Synthetic Two")
+        assert two["organisation"] is None
+        assert two["location"] is None
+
+    # Rate-limit error test
+    rl_enricher = SearchApiProfileEnricher(
+        provider="serper",
+        serper_api_key="k",
+        client=httpx.Client(
+            transport=httpx.MockTransport(lambda _r: httpx.Response(429, text="rate limit"))
+        ),
+    )
+    with pytest.raises(SearchApiError) as exc:
+        rl_enricher.lookup_commenter(
+            CommenterRecord(
+                id=1,
+                run_id="r",
+                name="S",
+                profile_url="https://www.linkedin.com/in/synth-one",
+                canonical_profile_url="https://www.linkedin.com/in/synth-one",
+                access_method=AccessMethod.MANUAL_CSV,
+                data_label=DataLabel.REAL,
+            )
+        )
+    assert exc.value.status_code == 429

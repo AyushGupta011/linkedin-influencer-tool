@@ -9,11 +9,19 @@ import {
   ApiError,
   apiFetch,
   CommenterImportResponse,
+  CommenterRecord,
   CoverageReport,
   PostRecord,
   RunDetailResponse,
   RunRecord,
 } from "@/lib/api";
+
+interface EnrichCommentersResponse {
+  commenters: CommenterRecord[];
+  queried_count: number;
+  enriched_count: number;
+  skipped_count: number;
+}
 
 type InputMode = "linkedin_copy" | "upload" | "paste" | "inline";
 
@@ -31,6 +39,7 @@ export default function CommentersPage() {
   const { runId } = useParams<{ runId: string }>();
   const [run, setRun] = useState<RunRecord | null>(null);
   const [confirmedPosts, setConfirmedPosts] = useState<PostRecord[]>([]);
+  const [commenters, setCommenters] = useState<CommenterRecord[]>([]);
   const [coverage, setCoverage] = useState<CoverageReport | null>(null);
 
   const [mode, setMode] = useState<InputMode>("linkedin_copy");
@@ -68,6 +77,7 @@ export default function CommentersPage() {
       const confirmed = detail.posts.filter((p) => p.confirmed);
       setConfirmedPosts(confirmed);
       setSelectedPostUrl((prev) => prev || confirmed[0]?.url || "");
+      setCommenters(comm.commenters);
       setCoverage(comm.coverage);
       setInlineRows((prev) =>
         prev.length > 0 ? prev : [emptyDraft(confirmed[0]?.url || "")]
@@ -262,6 +272,30 @@ export default function CommentersPage() {
     }
   }
 
+  async function handleEnrichViaSearch() {
+    setError(null);
+    setNotice(null);
+    setBusy(true);
+    try {
+      const data = await apiFetch<EnrichCommentersResponse>(
+        `/api/runs/${runId}/commenters/enrich`,
+        { method: "POST" }
+      );
+      setCommenters(data.commenters);
+      setNotice(
+        `Search API lookup finished: queried ${data.queried_count} profile(s), enriched ${data.enriched_count}, skipped ${data.skipped_count} already complete.`
+      );
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 429) {
+        setError(`Search API rate limit (429): ${err.detail}`);
+      } else {
+        setError(err instanceof ApiError ? err.detail : "Search API enrichment failed.");
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function updateInlineRow(idx: number, field: keyof InlineRowDraft, value: string) {
     setInlineRows((prev) =>
       prev.map((row, i) => (i === idx ? { ...row, [field]: value } : row))
@@ -360,6 +394,17 @@ export default function CommentersPage() {
             </button>
 
             <div className="ml-auto flex flex-wrap items-center gap-2">
+              {run?.data_label === "REAL" && commenters.length > 0 && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={handleEnrichViaSearch}
+                  title="Uses 1 search credit per commenter missing role, organisation, or location"
+                  className="rounded-md border border-indigo-300 bg-indigo-50 px-3 py-1.5 text-sm font-medium text-indigo-800 hover:bg-indigo-100 disabled:opacity-50"
+                >
+                  {busy ? "Enriching..." : "Enrich Missing Fields via Search API"}
+                </button>
+              )}
               {run?.data_label === "TEST" && (
                 <button
                   type="button"
@@ -693,6 +738,64 @@ export default function CommentersPage() {
                 </table>
               </div>
             </section>
+
+            {commenters.length > 0 && (
+              <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-base font-semibold text-slate-900">
+                      Imported Commenters ({commenters.length})
+                    </h3>
+                    <p className="text-xs text-slate-600">
+                      Missing fields stay <code>null</code> (&ldquo;not available&rdquo;) unless
+                      supplied or enriched via Search API snippets.
+                    </p>
+                  </div>
+                </div>
+                <div className="mt-4 overflow-x-auto">
+                  <table className="min-w-full divide-y divide-slate-200 text-sm">
+                    <thead className="bg-slate-50 text-left text-xs font-medium uppercase text-slate-500">
+                      <tr>
+                        <th className="px-3 py-2">Name</th>
+                        <th className="px-3 py-2">Role / Headline</th>
+                        <th className="px-3 py-2">Organisation</th>
+                        <th className="px-3 py-2">Location</th>
+                        <th className="px-3 py-2">Posts</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {commenters.map((c) => (
+                        <tr key={c.canonical_profile_url}>
+                          <td className="px-3 py-2">
+                            <div className="font-medium text-slate-900">{c.name}</div>
+                            <a
+                              href={c.profile_url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="break-all font-mono text-[11px] text-indigo-600 hover:underline"
+                            >
+                              {c.profile_url}
+                            </a>
+                          </td>
+                          <td className="px-3 py-2 text-xs text-slate-700">
+                            {c.current_role || "not available"}
+                          </td>
+                          <td className="px-3 py-2 text-xs text-slate-700">
+                            {c.organisation || "not available"}
+                          </td>
+                          <td className="px-3 py-2 text-xs text-slate-700">
+                            {c.location || "not available"}
+                          </td>
+                          <td className="px-3 py-2 text-xs font-medium text-slate-700">
+                            {c.posts.length}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            )}
 
             {coverage.rejected_rows.length > 0 && (
               <section className="rounded-xl border border-red-200 bg-white p-6 shadow-sm">

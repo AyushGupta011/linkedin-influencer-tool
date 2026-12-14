@@ -18,6 +18,8 @@ from app.adapters.sources.csv_commenters import (
     normalize_pasted_table_to_csv,
     parse_copied_linkedin_comments,
 )
+from app.adapters.sources.search_api_posts import SearchApiError
+from app.adapters.sources.search_api_profile_enricher import SearchApiProfileEnricher
 from app.adapters.storage.repository import SqliteRunRepository
 from app.domain.models import (
     AccessMethod,
@@ -53,6 +55,13 @@ class PasteOrInlineCommentersRequest(BaseModel):
     rows: list[InlineCommenterRow] | None = Field(default=None)
     post_url: str | None = None
     append: bool = False
+
+
+class EnrichCommentersResponse(BaseModel):
+    commenters: list[CommenterRecord]
+    queried_count: int
+    enriched_count: int
+    skipped_count: int
 
 
 def _import_csv_text_for_run(
@@ -246,4 +255,47 @@ def paste_or_inline_commenters(
         confirmed_posts=confirmed_posts,
         csv_text=csv_text,
         append=payload.append,
+    )
+
+
+@router.post("/api/runs/{run_id}/commenters/enrich", response_model=EnrichCommentersResponse)
+def enrich_commenters_via_search(run_id: str, request: Request) -> EnrichCommentersResponse:
+    repo = SqliteRunRepository(request.app.state.session_factory)
+    run = repo.get_run(run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail=f"Run {run_id} not found")
+    if run.data_label == DataLabel.TEST:
+        raise HTTPException(
+            status_code=400,
+            detail="Search API profile enrichment is disabled for TEST runs.",
+        )
+
+    commenters = repo.get_commenters(run_id)
+    if not commenters:
+        raise HTTPException(
+            status_code=400,
+            detail="Import commenters before running profile enrichment.",
+        )
+
+    settings = request.app.state.settings
+    enricher: SearchApiProfileEnricher = getattr(
+        request.app.state, "profile_enricher_override", None
+    ) or SearchApiProfileEnricher(
+        provider=settings.search_provider,
+        serper_api_key=settings.serper_api_key,
+        tavily_api_key=settings.tavily_api_key,
+    )
+
+    try:
+        updates, queried, enriched, skipped = enricher.enrich_commenters(commenters)
+    except SearchApiError as exc:
+        status = exc.status_code if exc.status_code in {401, 403, 429} else 502
+        raise HTTPException(status_code=status, detail=str(exc)) from exc
+
+    updated_commenters = repo.update_commenter_fields(run_id, updates)
+    return EnrichCommentersResponse(
+        commenters=updated_commenters,
+        queried_count=queried,
+        enriched_count=enriched,
+        skipped_count=skipped,
     )
