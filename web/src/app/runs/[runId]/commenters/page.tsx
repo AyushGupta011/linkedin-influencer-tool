@@ -451,7 +451,7 @@ export default function CommentersPage() {
                         rel="noreferrer"
                         className="shrink-0 rounded-md border border-indigo-300 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
                       >
-                        Open Post &nearr;
+                        Open Post ↗
                       </a>
                     )}
                   </div>
