@@ -18,6 +18,7 @@ import {
 
 interface EnrichCommentersResponse {
   commenters: CommenterRecord[];
+  provider_used?: string;
   queried_count: number;
   enriched_count: number;
   skipped_count: number;
@@ -282,8 +283,9 @@ export default function CommentersPage() {
         { method: "POST" }
       );
       setCommenters(data.commenters);
+      const via = data.provider_used ? ` (${data.provider_used})` : "";
       setNotice(
-        `Search API lookup finished: queried ${data.queried_count} profile(s), enriched ${data.enriched_count}, skipped ${data.skipped_count} already complete.`
+        `Search API lookup${via} finished: queried ${data.queried_count} profile(s), enriched ${data.enriched_count}, skipped ${data.skipped_count} already complete.`
       );
     } catch (err) {
       if (err instanceof ApiError && err.status === 429) {

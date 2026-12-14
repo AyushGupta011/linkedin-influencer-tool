@@ -31,6 +31,7 @@ class Settings(BaseSettings):
 
     # Search API configuration
     search_provider: str = "serper"
+    profile_enrich_provider: str = "auto"
     serper_api_key: str = ""
     tavily_api_key: str = ""
 
@@ -68,6 +69,16 @@ class Settings(BaseSettings):
     @property
     def cors_origins_list(self) -> list[str]:
         return [o.strip().rstrip("/") for o in self.cors_origins.split(",") if o.strip()]
+
+    @property
+    def resolved_profile_enrich_provider(self) -> str:
+        """Use explicit PROFILE_ENRICH_PROVIDER, else prefer serper when SERPER_API_KEY is set."""
+        explicit = self.profile_enrich_provider.strip().lower()
+        if explicit and explicit != "auto":
+            return explicit
+        if self.serper_api_key.strip():
+            return "serper"
+        return self.search_provider.strip().lower()
 
 
 @lru_cache(maxsize=1)

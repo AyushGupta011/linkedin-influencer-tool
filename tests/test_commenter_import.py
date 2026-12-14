@@ -17,6 +17,7 @@ from app.adapters.sources.search_api_posts import SearchApiError
 from app.adapters.sources.search_api_profile_enricher import SearchApiProfileEnricher
 from app.adapters.storage.db import make_engine, make_session_factory
 from app.adapters.storage.migrations import run_migrations
+from app.config import Settings
 from app.domain.models import AccessMethod, CommenterRecord, DataLabel, PostRecord
 from app.main import create_app
 
@@ -323,6 +324,7 @@ def test_search_api_profile_enricher_and_endpoint(tmp_path):
         resp = client.post(f"/api/runs/{run_id}/commenters/enrich")
         assert resp.status_code == 200
         body = resp.json()
+        assert body["provider_used"] == "serper"
         assert body["queried_count"] == 2
         assert body["enriched_count"] == 1
         assert body["skipped_count"] == 1
@@ -373,6 +375,26 @@ def test_search_api_profile_enricher_and_endpoint(tmp_path):
     assert tav_found is not None
     assert tav_found.organisation == "EduTrust"
     assert tav_found.location == "Delhi, India"
+
+    # Dynamic provider resolution: Tavily for post search + Serper auto-selected for profile enrichment
+    assert (
+        Settings(
+            _env_file=None,
+            search_provider="tavily",
+            tavily_api_key="tv",
+            serper_api_key="sp",
+        ).resolved_profile_enrich_provider
+        == "serper"
+    )
+    assert (
+        Settings(
+            _env_file=None,
+            search_provider="tavily",
+            tavily_api_key="tv",
+            serper_api_key="",
+        ).resolved_profile_enrich_provider
+        == "tavily"
+    )
 
     # Rate-limit error test
     rl_enricher = SearchApiProfileEnricher(

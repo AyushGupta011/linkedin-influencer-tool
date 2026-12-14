@@ -59,6 +59,7 @@ class PasteOrInlineCommentersRequest(BaseModel):
 
 class EnrichCommentersResponse(BaseModel):
     commenters: list[CommenterRecord]
+    provider_used: str
     queried_count: int
     enriched_count: int
     skipped_count: int
@@ -278,10 +279,11 @@ def enrich_commenters_via_search(run_id: str, request: Request) -> EnrichComment
         )
 
     settings = request.app.state.settings
+    enrich_provider = settings.resolved_profile_enrich_provider
     enricher: SearchApiProfileEnricher = getattr(
         request.app.state, "profile_enricher_override", None
     ) or SearchApiProfileEnricher(
-        provider=settings.search_provider,
+        provider=enrich_provider,
         serper_api_key=settings.serper_api_key,
         tavily_api_key=settings.tavily_api_key,
     )
@@ -295,6 +297,7 @@ def enrich_commenters_via_search(run_id: str, request: Request) -> EnrichComment
     updated_commenters = repo.update_commenter_fields(run_id, updates)
     return EnrichCommentersResponse(
         commenters=updated_commenters,
+        provider_used=enricher.provider,
         queried_count=queried,
         enriched_count=enriched,
         skipped_count=skipped,
